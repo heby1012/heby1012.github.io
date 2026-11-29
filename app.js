@@ -122,14 +122,13 @@ const keyOf = w => `${w.unit}|${w.english}`.trim().toLowerCase();
 const state = {
   // 지난번에 받아 둔 단어로 먼저 그리고, 새 단어는 아래에서 받아 온다
   words: store.get(store.get('sheetUrl', '') ? 'words' : 'builtinWords', null) || [],
-  stars: new Set(store.get('stars', [])),
   unit: store.get('unit', null),
   sheetUrl: store.get('sheetUrl', ''),
   screen: 'home',
   src: 'all',
 };
 
-const LABEL = { all: '단어', starred: '별표 단어' };
+const LABEL = { all: '단어' };
 
 async function loadBuiltin() {
   const res = await fetch(`${BUILTIN_CSV}?t=${Date.now()}`, { cache: 'no-store' });
@@ -145,6 +144,7 @@ function refreshView() {
   if (state.screen === 'home') renderHome();
   else if (state.screen === 'list') renderList(state.src);
   else if (state.screen === 'settings') renderSettings();
+  else if (state.screen === 'cross' && !cross) renderCrossList();
 }
 
 function units() {
@@ -157,14 +157,9 @@ function setUnit(u) {
 }
 
 function wordsFor(src) {
-  if (src === 'starred') return state.words.filter(w => state.stars.has(keyOf(w)));
   return state.unit ? state.words.filter(w => w.unit === state.unit) : state.words;
 }
 
-function toggleStar(key) {
-  state.stars.has(key) ? state.stars.delete(key) : state.stars.add(key);
-  store.set('stars', [...state.stars]);
-}
 
 // ───────── 발음 ─────────
 let voice = null;
@@ -216,8 +211,6 @@ const ICON = {
   back: svg('M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z'),
   gear: svg('M19.14 12.94a7.07 7.07 0 0 0 .06-.94 7.07 7.07 0 0 0-.06-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96a7.03 7.03 0 0 0-1.63-.94l-.36-2.54A.48.48 0 0 0 13.92 2h-3.84a.48.48 0 0 0-.48.41l-.36 2.54a7.37 7.37 0 0 0-1.63.94l-2.39-.96a.49.49 0 0 0-.59.22L2.71 8.47a.48.48 0 0 0 .12.61l2.03 1.58a7.4 7.4 0 0 0 0 1.88l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.04.7 1.63.94l.36 2.54c.05.24.25.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54a7.03 7.03 0 0 0 1.63-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.48.48 0 0 0-.12-.61l-2.01-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z'),
   speak: svg('M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0 0 14 7.97v8.05A4.47 4.47 0 0 0 16.5 12zM14 3.23v2.06a7 7 0 0 1 0 13.42v2.06A9 9 0 0 0 14 3.23z'),
-  star: svg('M12 17.27 18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z'),
-  starBorder: svg('m22 9.24-7.19-.62L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21 12 17.27 18.18 21l-1.63-7.03L22 9.24zM12 15.4l-3.76 2.27 1-4.28-3.32-2.88 4.38-.38L12 6.1l1.71 4.04 4.38.38-3.32 2.88 1 4.28L12 15.4z'),
   shuffle: svg('M10.59 9.17 5.41 4 4 5.41l5.17 5.17 1.42-1.41zM14.5 4l2.04 2.04L4 18.59 5.41 20 17.96 7.46 20 9.5V4h-5.5zm.33 9.41-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 2.04-3.13-3.13z'),
   check: svg('M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm-2 15-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z'),
 };
@@ -234,10 +227,6 @@ function header(title, { back = true, right = '' } = {}) {
 const speakBtn = text =>
   `<button class="icon speak" data-act="speak" data-text="${esc(text)}" aria-label="발음 듣기">${ICON.speak}</button>`;
 
-const starBtn = key => {
-  const on = state.stars.has(key);
-  return `<button class="icon star ${on ? 'on' : ''}" data-act="star" data-key="${esc(key)}" aria-label="${on ? '별표 빼기' : '별표 하기'}">${on ? ICON.star : ICON.starBorder}</button>`;
-};
 
 const empty = text => `<div class="empty">${esc(text)}</div>`;
 
@@ -284,7 +273,7 @@ function renderHome() {
     ${menu('✏️', '퀴즈', '뜻 맞히기 10문제', '#90CAF9', '#/quiz/all')}
     ${menu('✍️', '철자 쓰기', '뜻 보고 영어 철자 쓰기 10문제', '#F48FB1', '#/spell/all')}
     ${menu('📋', '단어 목록', '단어를 한눈에 보기', '#A5D6A7', '#/list/all')}
-    ${menu('⭐', '별표 단어', `${wordsFor('starred').length}개`, '#FFF59D', '#/list/starred')}
+    ${menu('🧩', '크로스 퍼즐', crossMenuText(), '#FFF59D', '#/cross')}
     ${menu('🎧', 'Shadowing', '영상 보며 문장마다 따라 말하기', '#CE93D8', '#/shadow')}
   </main>`;
 }
@@ -293,7 +282,6 @@ function renderHome() {
 let cards = null;
 
 function startCards(src) {
-  // 공부 중에 별표를 빼도 카드가 사라지지 않게 처음 목록을 고정한다
   const base = wordsFor(src);
   cards = { src, base, list: base, i: 0, flipped: false, shuffled: false };
   renderCards();
@@ -308,8 +296,7 @@ function renderCards() {
     return;
   }
   const w = c.list[c.i];
-  const key = keyOf(w);
-  const tools = `<div class="tools">${speakBtn(w.english)}${starBtn(key)}</div>`;
+  const tools = `<div class="tools">${speakBtn(w.english)}</div>`;
   $app.innerHTML = header(`${LABEL[c.src]} 카드`, { right }) + `<main class="cards">
     <div class="progress-text">${c.i + 1} / ${c.list.length}</div>
     <div class="progress"><div style="width:${((c.i + 1) / c.list.length) * 100}%"></div></div>
@@ -562,11 +549,7 @@ function renderList(src) {
   const list = wordsFor(src);
   const title = src === 'all' ? (state.unit || '전체 단어') : LABEL[src];
   if (!list.length) {
-    const msg = {
-      starred: '별표한 단어가 없어요.\n카드나 목록에서 ☆를 눌러 보세요!',
-      all: '단어가 없어요.',
-    }[src];
-    $app.innerHTML = header(title) + empty(msg);
+    $app.innerHTML = header(title) + empty('단어가 없어요.');
     return;
   }
   $app.innerHTML = header(title) + `<main>
@@ -578,7 +561,7 @@ function renderList(src) {
     <div class="list">${list.map(w => `
       <div class="item">
         <div class="text"><b>${esc(w.english)}</b><span>${esc(w.korean)}</span></div>
-        ${speakBtn(w.english)}${starBtn(keyOf(w))}
+        ${speakBtn(w.english)}
       </div>`).join('')}
     </div>
   </main>`;
@@ -1421,6 +1404,436 @@ function stopShadow() {
   sh = null;
 }
 
+// ───────── 크로스 퍼즐 ─────────
+// 단어장의 모든 단어를 앞 단원부터 차례로 스테이지에 나눠 담는다.
+// 새 단원이 뒤에 붙어도 앞 스테이지는 그대로라서 깬 기록이 유지된다
+const CROSS_W = 11, CROSS_H = 14; // 휴대폰 폭에 맞춘 판 크기. 긴 단어는 세로로 놓는다
+const CROSS_KEYS = ['QWERTYUIOP', 'ASDFGHJKL', 'ZXCVBNM'];
+let crossCache = null; // { sig, stages }
+let cross = null; // 지금 푸는 스테이지
+
+const crossLetters = s => s.toUpperCase().replace(/[^A-Z]/g, '');
+
+// 같은 단어가 여러 단원에 나오면 한 번만 쓰고 뜻을 합친다
+function crossWords() {
+  const seen = new Map();
+  for (const w of state.words) {
+    const ans = crossLetters(w.english);
+    if (ans.length < 2) continue;
+    const prev = seen.get(ans);
+    if (prev) {
+      if (!prev.korean.split(', ').includes(w.korean.trim())) prev.korean += ', ' + w.korean.trim();
+      continue;
+    }
+    seen.set(ans, { ans, english: w.english.trim(), korean: w.korean.trim() });
+  }
+  return [...seen.values()];
+}
+
+// 스테이지마다 같은 모양이 나오게 정해진 씨앗으로 섞는다
+function seeded(seed) {
+  return () => {
+    seed = (seed + 0x6D2B79F5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// 첫 단어는 꼭 넣고, 나머지는 이미 놓인 글자와 겹치는 자리를 찾아 target 개까지 넣는다
+function layoutCross(cands, target, rnd) {
+  const cells = new Map(); // 'x,y' -> { ch, h, v }
+  const placed = [];
+  let box = null;
+  const at = (x, y) => cells.get(`${x},${y}`);
+
+  function check(ans, x, y, dir) {
+    const [dx, dy] = dir === 'h' ? [1, 0] : [0, 1];
+    const n = ans.length;
+    if (at(x - dx, y - dy) || at(x + dx * n, y + dy * n)) return -1;
+    let cross = 0;
+    for (let i = 0; i < n; i++) {
+      const cx = x + dx * i, cy = y + dy * i;
+      const c = at(cx, cy);
+      if (c) {
+        if (c.ch !== ans[i] || c[dir]) return -1;
+        cross++;
+      } else if (at(cx + dy, cy + dx) || at(cx - dy, cy - dx)) return -1; // 옆 단어에 붙으면 안 된다
+    }
+    if (box) {
+      const w = Math.max(box.x1, x + dx * (n - 1)) - Math.min(box.x0, x) + 1;
+      const h = Math.max(box.y1, y + dy * (n - 1)) - Math.min(box.y0, y) + 1;
+      if (w > CROSS_W || h > CROSS_H) return -1;
+    }
+    return cross;
+  }
+
+  function put(word, x, y, dir) {
+    const [dx, dy] = dir === 'h' ? [1, 0] : [0, 1];
+    for (let i = 0; i < word.ans.length; i++) {
+      const k = `${x + dx * i},${y + dy * i}`;
+      const c = cells.get(k) || { ch: word.ans[i], h: false, v: false };
+      c[dir] = true;
+      cells.set(k, c);
+    }
+    const x1 = x + dx * (word.ans.length - 1), y1 = y + dy * (word.ans.length - 1);
+    box = box
+      ? { x0: Math.min(box.x0, x), y0: Math.min(box.y0, y), x1: Math.max(box.x1, x1), y1: Math.max(box.y1, y1) }
+      : { x0: x, y0: y, x1, y1 };
+    placed.push({ ...word, x, y, dir });
+  }
+
+  function tryPlace(word) {
+    let best = null;
+    for (const [k, c] of cells) {
+      const [cx, cy] = k.split(',').map(Number);
+      for (let i = 0; i < word.ans.length; i++) {
+        if (word.ans[i] !== c.ch) continue;
+        for (const dir of ['h', 'v']) {
+          if (c[dir]) continue;
+          const x = dir === 'h' ? cx - i : cx, y = dir === 'v' ? cy - i : cy;
+          const cross = check(word.ans, x, y, dir);
+          if (cross < 1) continue;
+          const n = word.ans.length - 1;
+          const area = (Math.max(box.x1, dir === 'h' ? x + n : x) - Math.min(box.x0, x) + 1) *
+            (Math.max(box.y1, dir === 'v' ? y + n : y) - Math.min(box.y0, y) + 1);
+          const score = cross * 40 - area + rnd() * 12;
+          if (!best || score > best.score) best = { x, y, dir, score };
+        }
+      }
+    }
+    if (best) put(word, best.x, best.y, best.dir);
+    return !!best;
+  }
+
+  const [first, ...rest] = cands;
+  put(first, 0, 0, first.ans.length <= CROSS_W ? 'h' : 'v');
+  let left = rest;
+  for (let pass = 0; pass < 2 && placed.length < target; pass++) {
+    left = left.filter(w => placed.length >= target || !tryPlace(w));
+  }
+
+  // 왼쪽 위를 0,0 으로 옮기고, 읽는 순서대로 번호를 붙인다
+  const words = placed.map(p => ({ ...p, x: p.x - box.x0, y: p.y - box.y0 }));
+  const starts = [...new Set(words.map(p => `${p.y},${p.x}`))]
+    .map(s => s.split(',').map(Number)).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  for (const p of words) p.num = starts.findIndex(([y, x]) => y === p.y && x === p.x) + 1;
+  words.sort((a, b) => (a.dir === b.dir ? a.num - b.num : a.dir === 'h' ? -1 : 1));
+  return { w: box.x1 - box.x0 + 1, h: box.y1 - box.y0 + 1, words, sig: words.map(p => p.ans).sort().join(',') };
+}
+
+function crossStages() {
+  const words = crossWords();
+  const sig = words.map(w => w.ans).join(',');
+  if (crossCache?.sig === sig) return crossCache.stages;
+  const queue = words.slice();
+  const stages = [];
+  while (queue.length) {
+    // 처음엔 4단어, 두 스테이지마다 한 단어씩 늘려서 8단어까지
+    const n = Math.min(8, 4 + Math.floor(stages.length / 2));
+    const lay = layoutCross(queue.slice(0, n + 6), n, seeded(stages.length + 1));
+    const used = new Set(lay.words.map(p => p.ans));
+    for (let i = queue.length - 1; i >= 0; i--) if (used.has(queue[i].ans)) queue.splice(i, 1);
+    stages.push(lay);
+  }
+  crossCache = { sig, stages };
+  return stages;
+}
+
+// 기록: { done: { 스테이지번호: 별 개수 }, cur: { 스테이지번호: { sig, fill, revealed, sound } } }
+const crossSave = () => store.get('cross', { done: {}, cur: {} });
+const crossStore = rec => store.set('cross', rec);
+
+function crossUnlocked(stages, done) {
+  let i = 0;
+  while (i < stages.length && done[i]) i++;
+  return Math.min(i, stages.length - 1); // 이 번호까지 열려 있다
+}
+
+function crossMenuText() {
+  const total = crossStages().length;
+  if (!total) return '단어로 만드는 낱말 퍼즐';
+  const n = Object.keys(crossSave().done).filter(i => i < total).length;
+  return `${n} / ${total} 스테이지 깼어요`;
+}
+
+function renderCrossList() {
+  cross = null;
+  const stages = crossStages();
+  const { done } = crossSave();
+  if (!stages.length) {
+    $app.innerHTML = header('크로스 퍼즐') + empty('퍼즐을 만들 단어가 없어요.');
+    return;
+  }
+  const open = crossUnlocked(stages, done);
+  const stars = stages.reduce((s, _, i) => s + (done[i] || 0), 0);
+  const cleared = stages.filter((_, i) => done[i]).length;
+  $app.innerHTML = header('크로스 퍼즐') + `<main>
+    <div class="cross-sum">
+      <div><b>${cleared}</b> / ${stages.length} 스테이지</div>
+      <div>⭐ ${stars} / ${stages.length * 3}</div>
+    </div>
+    <div class="info">뜻을 보고 영어 단어를 칸에 채워요. 힌트를 안 쓰면 별 3개!</div>
+    <div class="stages">${stages.map((st, i) => {
+      const s = done[i] || 0;
+      const locked = i > open;
+      return `<button class="stage ${s ? 'clear' : ''} ${i === open && !s ? 'next' : ''}" data-act="nav"
+        data-href="#/cross/${i + 1}" ${locked ? 'disabled' : ''} aria-label="스테이지 ${i + 1}">
+        <b>${locked ? '🔒' : i + 1}</b>
+        <small>${s ? '⭐'.repeat(s) : locked ? '' : `${st.words.length}단어`}</small>
+      </button>`;
+    }).join('')}</div>
+  </main>`;
+  requestAnimationFrame(() => document.querySelector('.stage.next')?.scrollIntoView({ block: 'center' }));
+}
+
+function startCross(idx) {
+  const stages = crossStages();
+  const { done, cur } = crossSave();
+  if (!(idx >= 0 && idx < stages.length) || idx > crossUnlocked(stages, done)) {
+    location.replace('#/cross');
+    return;
+  }
+  const lay = stages[idx];
+  const saved = cur[idx]?.sig === lay.sig ? cur[idx] : null;
+  cross = {
+    idx, lay,
+    fill: new Map(Object.entries(saved?.fill || {})),
+    revealed: new Set(saved?.revealed || []),
+    sound: new Set(saved?.sound || []),
+    wi: 0, pos: 0, finished: false,
+  };
+  const firstOpen = lay.words.findIndex((_, i) => !crossSolved(i));
+  if (firstOpen < 0) return finishCross();
+  selectCrossWord(firstOpen);
+  renderCross();
+}
+
+const crossCellsOf = p => [...p.ans].map((ch, i) =>
+  ({ x: p.x + (p.dir === 'h' ? i : 0), y: p.y + (p.dir === 'v' ? i : 0), ch }));
+const crossSolved = i => crossCellsOf(cross.lay.words[i]).every(c => cross.fill.get(`${c.x},${c.y}`) === c.ch);
+const crossFull = i => crossCellsOf(cross.lay.words[i]).every(c => cross.fill.get(`${c.x},${c.y}`));
+// 맞힌 단어의 칸과 힌트로 연 칸은 더 이상 바뀌지 않는다
+const crossLocked = (x, y) => cross.revealed.has(`${x},${y}`) ||
+  cross.lay.words.some((p, i) => crossSolved(i) && crossCellsOf(p).some(c => c.x === x && c.y === y));
+
+function selectCrossWord(i, pos) {
+  cross.wi = i;
+  const cells = crossCellsOf(cross.lay.words[i]);
+  cross.pos = pos ?? Math.max(0, cells.findIndex(c => !cross.fill.get(`${c.x},${c.y}`)));
+}
+
+function saveCross() {
+  const rec = crossSave();
+  rec.cur[cross.idx] = {
+    sig: cross.lay.sig,
+    fill: Object.fromEntries(cross.fill),
+    revealed: [...cross.revealed],
+    sound: [...cross.sound],
+  };
+  crossStore(rec);
+}
+
+const crossLenText = english => {
+  const parts = english.split(/[^A-Za-z]+/).filter(Boolean);
+  return parts.length > 1 ? parts.map(p => p.length).join('+') + '글자' : `${parts[0]?.length || 0}글자`;
+};
+
+function renderCross() {
+  const z = cross, { lay } = z;
+  const cur = lay.words[z.wi];
+  const curCells = crossCellsOf(cur);
+  const focus = curCells[z.pos];
+  const solved = lay.words.map((_, i) => crossSolved(i));
+  const wrong = lay.words.map((_, i) => !solved[i] && crossFull(i));
+  const cellInfo = new Map();
+  lay.words.forEach((p, i) => crossCellsOf(p).forEach(c => {
+    const k = `${c.x},${c.y}`;
+    const o = cellInfo.get(k) || { ok: false, no: false, num: 0 };
+    if (solved[i]) o.ok = true;
+    if (wrong[i]) o.no = true;
+    if (c.x === p.x && c.y === p.y) o.num = p.num;
+    cellInfo.set(k, o);
+  }));
+  const inCur = new Set(curCells.map(c => `${c.x},${c.y}`));
+
+  let grid = '';
+  for (let y = 0; y < lay.h; y++) {
+    for (let x = 0; x < lay.w; x++) {
+      const k = `${x},${y}`;
+      const o = cellInfo.get(k);
+      if (!o) { grid += '<span class="cb"></span>'; continue; }
+      const cls = [
+        'cc',
+        o.ok ? 'ok' : o.no ? 'no' : '',
+        z.revealed.has(k) ? 'hint' : '',
+        inCur.has(k) ? 'sel' : '',
+        focus.x === x && focus.y === y ? 'cur' : '',
+      ].join(' ');
+      grid += `<button class="${cls}" data-act="crossCell" data-x="${x}" data-y="${y}">
+        ${o.num ? `<i>${o.num}</i>` : ''}${esc(z.fill.get(k) || '')}</button>`;
+    }
+  }
+
+  const clue = (p, i) => `<button class="clue ${i === z.wi ? 'on' : ''} ${solved[i] ? 'ok' : ''}" data-act="crossClue" data-i="${i}">
+      <b>${p.num}</b><span>${esc(p.korean)} <small>(${crossLenText(p.english)})</small></span>${solved[i] ? '✅' : ''}</button>`;
+  const across = lay.words.map((p, i) => p.dir === 'h' ? clue(p, i) : '').join('');
+  const down = lay.words.map((p, i) => p.dir === 'v' ? clue(p, i) : '').join('');
+  const hints = z.revealed.size + z.sound.size;
+
+  $app.innerHTML = header(`스테이지 ${z.idx + 1}`, {
+    right: `<button class="icon" data-act="nav" data-href="#/cross" aria-label="스테이지 목록">🗺️</button>`,
+  }) + `<main class="cross">
+    <div class="cgrid" style="--cols:${lay.w}">${grid}</div>
+    <div class="clues">
+      ${across ? `<div><div class="label">가로 ➡</div>${across}</div>` : ''}
+      ${down ? `<div><div class="label">세로 ⬇</div>${down}</div>` : ''}
+    </div>
+    <div class="ckb">
+      <div class="cclue"><b>${cur.num} ${cur.dir === 'h' ? '가로' : '세로'}</b>
+        <span>${esc(cur.korean)} <small>(${crossLenText(cur.english)})</small></span></div>
+      <div class="ctools">
+        <button class="btn small outline" data-act="crossHint">💡 글자 힌트</button>
+        <button class="btn small outline" data-act="crossSound">🔊 소리 힌트</button>
+        <span class="hint-count">힌트 ${hints}번</span>
+      </div>
+      ${CROSS_KEYS.map((row, r) => `<div class="krow">${[...row].map(ch =>
+        `<button class="key" data-act="crossKey" data-k="${ch}">${ch}</button>`).join('')}${
+        r === 2 ? '<button class="key wide" data-act="crossKey" data-k="back" aria-label="지우기">⌫</button>' : ''}</div>`).join('')}
+    </div>
+  </main>`;
+}
+
+function crossFocusCell() {
+  const c = crossCellsOf(cross.lay.words[cross.wi])[cross.pos];
+  return c;
+}
+
+// 다음 칸으로. 잠긴 칸(맞힌 칸·힌트 칸)은 건너뛴다
+function crossAdvance(step) {
+  const cells = crossCellsOf(cross.lay.words[cross.wi]);
+  let p = cross.pos + step;
+  while (p >= 0 && p < cells.length && crossLocked(cells[p].x, cells[p].y)) p += step;
+  if (p >= 0 && p < cells.length) cross.pos = p;
+}
+
+function crossType(k) {
+  const z = cross;
+  if (!z || z.finished) return;
+  const cells = crossCellsOf(z.lay.words[z.wi]);
+  if (k === 'back') {
+    let c = cells[z.pos];
+    if (!z.fill.get(`${c.x},${c.y}`) || crossLocked(c.x, c.y)) {
+      crossAdvance(-1);
+      c = cells[z.pos];
+    }
+    if (!crossLocked(c.x, c.y)) z.fill.delete(`${c.x},${c.y}`);
+    saveCross();
+    renderCross();
+    return;
+  }
+  let c = cells[z.pos];
+  if (crossLocked(c.x, c.y)) {
+    crossAdvance(1);
+    c = cells[z.pos];
+    if (crossLocked(c.x, c.y)) return renderCross();
+  }
+  z.fill.set(`${c.x},${c.y}`, k);
+  afterCrossChange(true);
+}
+
+// 글자를 넣은 뒤: 단어를 맞혔으면 소리를 들려주고 다음 단어로, 다 맞혔으면 스테이지 완성
+function afterCrossChange(advance) {
+  const z = cross;
+  saveCross();
+  if (z.lay.words.every((_, i) => crossSolved(i))) {
+    speak(z.lay.words[z.wi].english);
+    return finishCross();
+  }
+  if (crossSolved(z.wi)) {
+    speak(z.lay.words[z.wi].english);
+    const n = z.lay.words.length;
+    for (let s = 1; s <= n; s++) {
+      const j = (z.wi + s) % n;
+      if (!crossSolved(j)) { selectCrossWord(j); break; }
+    }
+  } else if (advance) crossAdvance(1);
+  renderCross();
+}
+
+function crossTapCell(x, y) {
+  const z = cross;
+  const hits = z.lay.words.map((p, i) => ({ i, pos: crossCellsOf(p).findIndex(c => c.x === x && c.y === y) }))
+    .filter(h => h.pos >= 0);
+  if (!hits.length) return;
+  const focus = crossFocusCell();
+  const here = focus.x === x && focus.y === y;
+  // 같은 칸을 또 누르면 가로·세로를 바꾼다
+  const pick = here && hits.length > 1 ? hits.find(h => h.i !== z.wi) : hits.find(h => h.i === z.wi) || hits[0];
+  selectCrossWord(pick.i, pick.pos);
+  renderCross();
+}
+
+function crossHint() {
+  const z = cross;
+  const cells = crossCellsOf(z.lay.words[z.wi]);
+  const f = cells[z.pos];
+  const c = z.fill.get(`${f.x},${f.y}`) !== f.ch ? f : cells.find(c => z.fill.get(`${c.x},${c.y}`) !== c.ch);
+  if (!c) return;
+  const k = `${c.x},${c.y}`;
+  z.fill.set(k, c.ch);
+  z.revealed.add(k);
+  z.pos = cells.indexOf(c);
+  afterCrossChange(true);
+}
+
+function crossSound() {
+  const p = cross.lay.words[cross.wi];
+  speak(p.english);
+  if (!cross.sound.has(p.ans)) {
+    cross.sound.add(p.ans);
+    saveCross();
+    renderCross();
+  }
+}
+
+function finishCross() {
+  const z = cross;
+  z.finished = true;
+  const hints = z.revealed.size + z.sound.size;
+  const stars = hints === 0 ? 3 : hints <= 2 ? 2 : 1;
+  const rec = crossSave();
+  rec.done[z.idx] = Math.max(rec.done[z.idx] || 0, stars);
+  delete rec.cur[z.idx];
+  crossStore(rec);
+  const total = crossStages().length;
+  const last = z.idx + 1 >= total;
+  $app.innerHTML = header(`스테이지 ${z.idx + 1}`) + `<main><div class="result">
+    <div class="emoji">${stars === 3 ? '🏆' : stars === 2 ? '🌟' : '👍'}</div>
+    <h2>스테이지 ${z.idx + 1} 완성!</h2>
+    <div class="stars-big">${'⭐'.repeat(stars)}<span>${'☆'.repeat(3 - stars)}</span></div>
+    <p>${hints ? `힌트 ${hints}번 썼어요. 힌트 없이 풀면 별 3개!` : '힌트 없이 다 맞혔어요! 최고예요!'}</p>
+    <div class="list">${z.lay.words.map(p => `
+      <div class="item">
+        <div class="text"><b>${esc(p.english)}</b><span>${esc(p.korean)}</span></div>
+        ${speakBtn(p.english)}
+      </div>`).join('')}
+    </div>
+    ${last ? '<p>🎉 마지막 스테이지까지 모두 깼어요!</p>' :
+      `<button class="btn" data-act="nav" data-href="#/cross/${z.idx + 2}">다음 스테이지 ▶</button>`}
+    <button class="btn outline" data-act="nav" data-href="#/cross">스테이지 목록</button>
+  </div></main>`;
+}
+
+// 컴퓨터 키보드로도 풀 수 있게 한다
+document.addEventListener('keydown', e => {
+  if (state.screen !== 'cross' || !cross || cross.finished || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (/^[a-z]$/i.test(e.key)) { e.preventDefault(); crossType(e.key.toUpperCase()); }
+  else if (e.key === 'Backspace') { e.preventDefault(); crossType('back'); }
+  else if (e.key === 'ArrowRight' || e.key === 'ArrowDown') { crossAdvance(1); renderCross(); }
+  else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') { crossAdvance(-1); renderCross(); }
+});
+
 // ───────── 화면 이동 ─────────
 function route() {
   const [, screen = '', src = 'all'] = location.hash.replace(/^#/, '').split('/');
@@ -1429,6 +1842,7 @@ function route() {
   state.src = s;
   if (screen !== 'settings') settingsMsg = null;
   stopShadow();
+  cross = null;
   if (screen === 'shadow' || screen === 'repeat') {
     // 따라 말하기 메뉴는 없앴다. 예전 #/repeat 주소는 Shadowing 으로 연다
     if (src && src !== 'all') startShadow(src, 'shadow'); else renderShadowList('shadow');
@@ -1437,6 +1851,7 @@ function route() {
   else if (screen === 'spell') startSpell(s);
   else if (screen === 'quiz') startQuiz(s);
   else if (screen === 'list') renderList(s);
+  else if (screen === 'cross') src && src !== 'all' ? startCross(Number(src) - 1) : renderCrossList();
   else if (screen === 'settings') renderSettings();
   else { state.screen = 'home'; renderHome(); }
   window.scrollTo(0, 0);
@@ -1446,12 +1861,6 @@ const actions = {
   back: () => history.back(),
   nav: el => { location.hash = el.dataset.href; },
   speak: el => speak(el.dataset.text),
-  star: el => {
-    toggleStar(el.dataset.key);
-    if (state.screen === 'list') renderList(state.src);
-    else document.querySelectorAll(`[data-act="star"][data-key="${CSS.escape(el.dataset.key)}"]`)
-      .forEach(b => { b.outerHTML = starBtn(el.dataset.key); });
-  },
   flip: el => { cards.flipped = !cards.flipped; el.classList.toggle('flipped', cards.flipped); },
   prev: () => moveCard(-1),
   next: () => moveCard(1),
@@ -1485,6 +1894,11 @@ const actions = {
   shPlayAll: () => playAllMine(),
   spellHint: el => { store.set('spellHint', el.dataset.v); renderSpell(); },
   spellNext: () => nextSpell(),
+  crossKey: el => crossType(el.dataset.k),
+  crossCell: el => crossTapCell(Number(el.dataset.x), Number(el.dataset.y)),
+  crossClue: el => { selectCrossWord(Number(el.dataset.i)); renderCross(); },
+  crossHint: () => crossHint(),
+  crossSound: () => crossSound(),
   spellRetry: () => startSpell(spell.src),
   rpPlay: () => toggleFreePlay(),
   rpRec: () => toggleFreeRecord(),
