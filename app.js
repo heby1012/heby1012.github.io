@@ -1540,7 +1540,7 @@ function crossStages() {
   return stages;
 }
 
-// 기록: { done: { 스테이지번호: 별 개수 }, cur: { 스테이지번호: { sig, fill, revealed, sound } } }
+// 기록: { done: { 스테이지번호: 1 }, cur: { 스테이지번호: { sig, fill } } }
 const crossSave = () => store.get('cross', { done: {}, cur: {} });
 const crossStore = rec => store.set('cross', rec);
 
@@ -1566,21 +1566,19 @@ function renderCrossList() {
     return;
   }
   const open = crossUnlocked(stages, done);
-  const stars = stages.reduce((s, _, i) => s + (done[i] || 0), 0);
   const cleared = stages.filter((_, i) => done[i]).length;
   $app.innerHTML = header('크로스 퍼즐') + `<main>
     <div class="cross-sum">
       <div><b>${cleared}</b> / ${stages.length} 스테이지</div>
-      <div>⭐ ${stars} / ${stages.length * 3}</div>
     </div>
-    <div class="info">뜻을 보고 영어 단어를 칸에 채워요. 힌트를 안 쓰면 별 3개!</div>
+    <div class="info">뜻을 보고 영어 단어를 칸에 채워요. 다 맞히면 다음 스테이지가 열려요!</div>
     <div class="stages">${stages.map((st, i) => {
-      const s = done[i] || 0;
+      const s = !!done[i];
       const locked = i > open;
       return `<button class="stage ${s ? 'clear' : ''} ${i === open && !s ? 'next' : ''}" data-act="nav"
         data-href="#/cross/${i + 1}" ${locked ? 'disabled' : ''} aria-label="스테이지 ${i + 1}">
         <b>${locked ? '🔒' : i + 1}</b>
-        <small>${s ? '⭐'.repeat(s) : locked ? '' : `${st.words.length}단어`}</small>
+        <small>${s ? '✅' : locked ? '' : `${st.words.length}단어`}</small>
       </button>`;
     }).join('')}</div>
   </main>`;
@@ -1599,8 +1597,6 @@ function startCross(idx) {
   cross = {
     idx, lay,
     fill: new Map(Object.entries(saved?.fill || {})),
-    revealed: new Set(saved?.revealed || []),
-    sound: new Set(saved?.sound || []),
     wi: 0, pos: 0, finished: false,
   };
   const firstOpen = lay.words.findIndex((_, i) => !crossSolved(i));
@@ -1613,8 +1609,8 @@ const crossCellsOf = p => [...p.ans].map((ch, i) =>
   ({ x: p.x + (p.dir === 'h' ? i : 0), y: p.y + (p.dir === 'v' ? i : 0), ch }));
 const crossSolved = i => crossCellsOf(cross.lay.words[i]).every(c => cross.fill.get(`${c.x},${c.y}`) === c.ch);
 const crossFull = i => crossCellsOf(cross.lay.words[i]).every(c => cross.fill.get(`${c.x},${c.y}`));
-// 맞힌 단어의 칸과 힌트로 연 칸은 더 이상 바뀌지 않는다
-const crossLocked = (x, y) => cross.revealed.has(`${x},${y}`) ||
+// 맞힌 단어의 칸은 더 이상 바뀌지 않는다
+const crossLocked = (x, y) =>
   cross.lay.words.some((p, i) => crossSolved(i) && crossCellsOf(p).some(c => c.x === x && c.y === y));
 
 function selectCrossWord(i, pos) {
@@ -1628,8 +1624,6 @@ function saveCross() {
   rec.cur[cross.idx] = {
     sig: cross.lay.sig,
     fill: Object.fromEntries(cross.fill),
-    revealed: [...cross.revealed],
-    sound: [...cross.sound],
   };
   crossStore(rec);
 }
@@ -1666,7 +1660,6 @@ function renderCross() {
       const cls = [
         'cc',
         o.ok ? 'ok' : o.no ? 'no' : '',
-        z.revealed.has(k) ? 'hint' : '',
         inCur.has(k) ? 'sel' : '',
         focus.x === x && focus.y === y ? 'cur' : '',
       ].join(' ');
@@ -1679,7 +1672,6 @@ function renderCross() {
       <b>${p.num}</b><span>${esc(p.korean)} <small>(${crossLenText(p.english)})</small></span>${solved[i] ? '✅' : ''}</button>`;
   const across = lay.words.map((p, i) => p.dir === 'h' ? clue(p, i) : '').join('');
   const down = lay.words.map((p, i) => p.dir === 'v' ? clue(p, i) : '').join('');
-  const hints = z.revealed.size + z.sound.size;
 
   $app.innerHTML = header(`스테이지 ${z.idx + 1}`, {
     right: `<button class="icon" data-act="nav" data-href="#/cross" aria-label="스테이지 목록">🗺️</button>`,
@@ -1692,11 +1684,6 @@ function renderCross() {
     <div class="ckb">
       <div class="cclue"><b>${cur.num} ${cur.dir === 'h' ? '가로' : '세로'}</b>
         <span>${esc(cur.korean)} <small>(${crossLenText(cur.english)})</small></span></div>
-      <div class="ctools">
-        <button class="btn small outline" data-act="crossHint">💡 글자 힌트</button>
-        <button class="btn small outline" data-act="crossSound">🔊 소리 힌트</button>
-        <span class="hint-count">힌트 ${hints}번</span>
-      </div>
       ${CROSS_KEYS.map((row, r) => `<div class="krow">${[...row].map(ch =>
         `<button class="key" data-act="crossKey" data-k="${ch}">${ch}</button>`).join('')}${
         r === 2 ? '<button class="key wide" data-act="crossKey" data-k="back" aria-label="지우기">⌫</button>' : ''}</div>`).join('')}
@@ -1709,7 +1696,7 @@ function crossFocusCell() {
   return c;
 }
 
-// 다음 칸으로. 잠긴 칸(맞힌 칸·힌트 칸)은 건너뛴다
+// 다음 칸으로. 이미 맞힌 칸은 건너뛴다
 function crossAdvance(step) {
   const cells = crossCellsOf(cross.lay.words[cross.wi]);
   let p = cross.pos + step;
@@ -1774,45 +1761,19 @@ function crossTapCell(x, y) {
   renderCross();
 }
 
-function crossHint() {
-  const z = cross;
-  const cells = crossCellsOf(z.lay.words[z.wi]);
-  const f = cells[z.pos];
-  const c = z.fill.get(`${f.x},${f.y}`) !== f.ch ? f : cells.find(c => z.fill.get(`${c.x},${c.y}`) !== c.ch);
-  if (!c) return;
-  const k = `${c.x},${c.y}`;
-  z.fill.set(k, c.ch);
-  z.revealed.add(k);
-  z.pos = cells.indexOf(c);
-  afterCrossChange(true);
-}
-
-function crossSound() {
-  const p = cross.lay.words[cross.wi];
-  speak(p.english);
-  if (!cross.sound.has(p.ans)) {
-    cross.sound.add(p.ans);
-    saveCross();
-    renderCross();
-  }
-}
-
 function finishCross() {
   const z = cross;
   z.finished = true;
-  const hints = z.revealed.size + z.sound.size;
-  const stars = hints === 0 ? 3 : hints <= 2 ? 2 : 1;
   const rec = crossSave();
-  rec.done[z.idx] = Math.max(rec.done[z.idx] || 0, stars);
+  rec.done[z.idx] = 1;
   delete rec.cur[z.idx];
   crossStore(rec);
   const total = crossStages().length;
   const last = z.idx + 1 >= total;
   $app.innerHTML = header(`스테이지 ${z.idx + 1}`) + `<main><div class="result">
-    <div class="emoji">${stars === 3 ? '🏆' : stars === 2 ? '🌟' : '👍'}</div>
+    <div class="emoji">🏆</div>
     <h2>스테이지 ${z.idx + 1} 완성!</h2>
-    <div class="stars-big">${'⭐'.repeat(stars)}<span>${'☆'.repeat(3 - stars)}</span></div>
-    <p>${hints ? `힌트 ${hints}번 썼어요. 힌트 없이 풀면 별 3개!` : '힌트 없이 다 맞혔어요! 최고예요!'}</p>
+    <p>단어를 모두 맞혔어요! 최고예요!</p>
     <div class="list">${z.lay.words.map(p => `
       <div class="item">
         <div class="text"><b>${esc(p.english)}</b><span>${esc(p.korean)}</span></div>
@@ -1897,8 +1858,6 @@ const actions = {
   crossKey: el => crossType(el.dataset.k),
   crossCell: el => crossTapCell(Number(el.dataset.x), Number(el.dataset.y)),
   crossClue: el => { selectCrossWord(Number(el.dataset.i)); renderCross(); },
-  crossHint: () => crossHint(),
-  crossSound: () => crossSound(),
   spellRetry: () => startSpell(spell.src),
   rpPlay: () => toggleFreePlay(),
   rpRec: () => toggleFreeRecord(),

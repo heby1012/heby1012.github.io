@@ -376,7 +376,6 @@ main.cross { gap: 10px; padding-bottom: 0; }
 .cc.cur { border-color: var(--primary); background: #FFCC80; }
 .cc.no { color: #C62828; }
 .cc.ok { background: var(--correct); border-color: #81C784; color: #1B5E20; }
-.cc.hint { color: #1565C0; }
 .clues { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .clues .label { font-size: 15px; margin: 0 0 4px; }
 .clue {
@@ -397,9 +396,6 @@ main.cross { gap: 10px; padding-bottom: 0; }
 }
 .cclue { display: flex; gap: 8px; align-items: baseline; padding: 0 6px; font-size: 18px; }
 .cclue b { color: var(--primary); white-space: nowrap; }
-.ctools { display: flex; gap: 6px; align-items: center; padding: 0 4px; }
-.ctools .btn { min-height: 38px; font-size: 15px; padding: 0 10px; }
-.hint-count { margin-left: auto; font-size: 13px; color: var(--muted); }
 .krow { display: flex; gap: 4px; justify-content: center; }
 .key {
   flex: 1; max-width: 46px; height: 46px; padding: 0; border: 0; border-radius: 8px;
@@ -407,6 +403,4 @@ main.cross { gap: 10px; padding-bottom: 0; }
 }
 .key:active { background: var(--primary-container); }
 .key.wide { flex: 1.6; max-width: 70px; }
-.stars-big { font-size: 40px; }
-.stars-big span { color: #BCAAA4; }
 .result .list { width: 100%; text-align: left; margin-bottom: 16px; }
