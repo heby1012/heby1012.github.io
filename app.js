@@ -120,7 +120,7 @@ async function importSheet(url) {
 const keyOf = w => `${w.unit}|${w.english}`.trim().toLowerCase();
 
 // 교재(Bricks1/Bricks2): 단원 이름이 교재 이름으로 시작하는 단어만 쓴다
-const BOOKS = ['Bricks1', 'Bricks2'];
+const BOOKS = ['Bricks1', 'Bricks2', 'Writing3'];
 const inBook = (w, b) => (w.unit || '').toLowerCase().startsWith(b.toLowerCase());
 
 const state = {
@@ -285,10 +285,11 @@ function renderHome() {
     right: `<button class="icon" data-act="nav" data-href="#/settings" aria-label="설정">${ICON.gear}</button>`,
   }) + `<main>
     ${chromeBanner()}
+    ${hasBooks() ? `<div class="book-tabs">${BOOKS.map(b => `<button class="${state.book === b ? 'on' : ''}" data-act="book" data-v="${b}">${b}</button>`).join('')}</div>` : ''}
     ${us.length ? `<label class="unit-pick"><span>단원</span>
       <select id="unit">
         ${option('', '전체', state.words.length)}
-        ${us.map(u => option(u, hasBooks() ? u.replace(/^bricks\d+ /i, '') : u, state.words.filter(w => w.unit === u).length)).join('')}
+        ${us.map(u => option(u, hasBooks() ? u.replace(/^[a-z]+\d+ /i, '') : u, state.words.filter(w => w.unit === u).length)).join('')}
       </select></label>` : ''}
     ${menu('📖', '카드 학습', '카드를 넘기며 단어 외우기', '#FFCC80', '#/cards/all')}
     ${menu('✏️', '퀴즈', '뜻 맞히기 10문제', '#90CAF9', '#/quiz/all')}
@@ -595,12 +596,7 @@ let loading = false;
 function renderSettings() {
   const draft = document.getElementById('sheet')?.value ?? state.sheetUrl;
   const same = draft.trim() && draft.trim() === state.sheetUrl;
-  const bookOpt = b => `<button class="opt ${state.book === b ? 'on' : ''}" data-act="book" data-v="${b}">${b}</button>`;
   $app.innerHTML = header('설정') + `<main>
-    ${hasBooks() ? `<div class="label">교재 선택</div>
-    <div class="opts book-opts">${BOOKS.map(bookOpt).join('')}</div>
-    <div class="info">고른 교재의 단어만 보여요.</div>
-    <hr>` : ''}
     <div class="label">구글 시트에서 단어 가져오기 (선택)</div>
     <div class="info">시트를 연결하지 않으면 웹사이트에 들어 있는 단어를 써요.</div>
     <div class="box">
@@ -1443,7 +1439,8 @@ const crossLetters = s => s.toUpperCase().replace(/[^A-Z]/g, '');
 // 같은 단어가 여러 단원에 나오면 한 번만 쓰고 뜻을 합친다
 function crossWords() {
   const seen = new Map();
-  for (const w of state.words) {
+  const book1 = state.allWords.filter(w => inBook(w, 'Bricks1'));
+  for (const w of book1.length ? book1 : state.allWords) {
     const ans = crossLetters(w.english);
     if (ans.length < 2) continue;
     const prev = seen.get(ans);
@@ -1567,10 +1564,9 @@ function crossStages() {
 }
 
 // 기록: { done: { 스테이지번호: 1 }, cur: { 스테이지번호: { sig, fill } } }
-// 교재마다 따로 기록한다 (Bricks1 은 예전 기록 'cross' 를 그대로 쓴다)
-const crossKey = () => (!hasBooks() || state.book === 'Bricks1' ? 'cross' : 'cross.' + state.book);
-const crossSave = () => store.get(crossKey(), { done: {}, cur: {} });
-const crossStore = rec => store.set(crossKey(), rec);
+// 크로스 퍼즐은 지금 Bricks1 단어로만 만든다
+const crossSave = () => store.get('cross', { done: {}, cur: {} });
+const crossStore = rec => store.set('cross', rec);
 
 function crossUnlocked(stages, done) {
   let i = 0;
@@ -1882,7 +1878,7 @@ const actions = {
   shExport: () => exportRecordings(),
   shPlayAll: () => playAllMine(),
   spellHint: el => { store.set('spellHint', el.dataset.v); renderSpell(); },
-  book: el => { setBook(el.dataset.v); cross = null; renderSettings(); },
+  book: el => { setBook(el.dataset.v); renderHome(); },
   spellNext: () => nextSpell(),
   crossKey: el => crossType(el.dataset.k),
   crossCell: el => crossTapCell(Number(el.dataset.x), Number(el.dataset.y)),

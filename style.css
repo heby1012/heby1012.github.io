@@ -70,6 +70,12 @@ main { flex: 1; padding: 8px 16px 20px; display: flex; flex-direction: column; g
 .banner b { font-size: 17px; }
 .banner span { font-size: 15px; color: #37474F; }
 .banner .btn { margin-top: 4px; background: var(--secondary); }
+.book-tabs { display: flex; gap: 4px; padding: 4px; border-radius: 16px; background: var(--primary-container); margin-bottom: 4px; }
+.book-tabs button {
+  flex: 1; min-width: 0; height: 44px; border: 0; border-radius: 12px; background: transparent;
+  font: inherit; font-size: 16px; font-weight: 700; color: var(--text);
+}
+.book-tabs button.on { background: #fff; color: var(--primary); box-shadow: 0 1px 4px rgba(0,0,0,.15); }
 .unit-pick {display: flex; align-items: center; gap: 12px; margin-bottom: 4px; }
 .unit-pick span { font-size: 18px; font-weight: 800; white-space: nowrap; }
 .unit-pick select {
