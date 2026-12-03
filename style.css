@@ -230,6 +230,8 @@ main { flex: 1; padding: 8px 16px 20px; display: flex; flex-direction: column; g
 
 .opts { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .opts span { font-weight: 800; width: 36px; }
+.book-opts { margin-bottom: 10px; }
+.book-opts span { width: 76px; }
 .opt {
   padding: 8px 14px; border-radius: 10px;
   border: 1.5px solid var(--line); background: #fff; font-size: 15px;

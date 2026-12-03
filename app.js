@@ -121,6 +121,13 @@ const keyOf = w => `${w.unit}|${w.english}`.trim().toLowerCase();
 
 // 교재(Bricks1/Bricks2): 단원 이름이 교재 이름으로 시작하는 단어만 쓴다
 const BOOKS = ['Bricks1', 'Bricks2', 'Writing3'];
+// 홈 화면에는 시리즈(Bricks / Writing)만 보이고, 몇 권인지는 설정에서 고른다
+const SERIES = [
+  { name: 'Bricks', books: ['Bricks1', 'Bricks2'], def: 'Bricks2' },
+  { name: 'Writing', books: ['Writing3'], def: 'Writing3' },
+];
+const seriesOf = b => SERIES.find(x => x.books.includes(b)) || SERIES[0];
+const bookPick = () => ({ ...Object.fromEntries(SERIES.map(x => [x.name, x.def])), ...store.get('bookPick', {}) });
 const inBook = (w, b) => (w.unit || '').toLowerCase().startsWith(b.toLowerCase());
 
 const state = {
@@ -164,6 +171,13 @@ function units() {
 
 function hasBooks() {
   return state.allWords.some(w => BOOKS.some(b => inBook(w, b)));
+}
+
+// 설정에서 시리즈의 몇 권을 쓸지 고른다. 지금 보고 있는 시리즈면 바로 바꾼다
+function pickBook(b) {
+  const sr = seriesOf(b);
+  store.set('bookPick', { ...bookPick(), [sr.name]: b });
+  if (seriesOf(state.book) === sr) setBook(b);
 }
 
 function setBook(b) {
@@ -285,7 +299,7 @@ function renderHome() {
     right: `<button class="icon" data-act="nav" data-href="#/settings" aria-label="설정">${ICON.gear}</button>`,
   }) + `<main>
     ${chromeBanner()}
-    ${hasBooks() ? `<div class="book-tabs">${BOOKS.map(b => `<button class="${state.book === b ? 'on' : ''}" data-act="book" data-v="${b}">${b}</button>`).join('')}</div>` : ''}
+    ${hasBooks() ? `<div class="book-tabs">${SERIES.map(x => `<button class="${seriesOf(state.book) === x ? 'on' : ''}" data-act="series" data-v="${x.name}">${x.name}</button>`).join('')}</div>` : ''}
     ${us.length ? `<label class="unit-pick"><span>단원</span>
       <select id="unit">
         ${option('', '전체', state.words.length)}
@@ -596,7 +610,13 @@ let loading = false;
 function renderSettings() {
   const draft = document.getElementById('sheet')?.value ?? state.sheetUrl;
   const same = draft.trim() && draft.trim() === state.sheetUrl;
+  const pick = bookPick();
+  const bookOpt = b => `<button class="opt ${pick[seriesOf(b).name] === b ? 'on' : ''}" data-act="pickBook" data-v="${b}">${b.replace(/^[a-z]+/i, '')}권</button>`;
   $app.innerHTML = header('설정') + `<main>
+    ${hasBooks() ? `<div class="label">교재 선택</div>
+    ${SERIES.map(x => `<div class="opts book-opts"><span>${x.name}</span>${x.books.map(bookOpt).join('')}</div>`).join('')}
+    <div class="info">홈 화면의 Bricks · Writing 탭을 누르면 여기서 고른 책이 나와요.</div>
+    <hr>` : ''}
     <div class="label">구글 시트에서 단어 가져오기 (선택)</div>
     <div class="info">시트를 연결하지 않으면 웹사이트에 들어 있는 단어를 써요.</div>
     <div class="box">
@@ -1878,7 +1898,8 @@ const actions = {
   shExport: () => exportRecordings(),
   shPlayAll: () => playAllMine(),
   spellHint: el => { store.set('spellHint', el.dataset.v); renderSpell(); },
-  book: el => { setBook(el.dataset.v); renderHome(); },
+  series: el => { setBook(bookPick()[el.dataset.v]); renderHome(); },
+  pickBook: el => { pickBook(el.dataset.v); renderSettings(); },
   spellNext: () => nextSpell(),
   crossKey: el => crossType(el.dataset.k),
   crossCell: el => crossTapCell(Number(el.dataset.x), Number(el.dataset.y)),
