@@ -1,0 +1,24 @@
+{
+  "Bricks2 Unit 1": [
+    { "word": "bark", "q": "A dog says, woof, woof! What does a dog do?", "say": "Dogs bark.", "also": ["barks", "barking"] },
+    { "word": "earthworm", "q": "I am small, long and pink. I live in the soil, and birds eat me. What am I?", "say": "I am an earthworm.", "also": ["earthworms", "earth worm", "earth worms"] },
+    { "word": "feel", "q": "I am happy today. How do you ____ today?", "say": "How do you feel today?", "also": ["feeling"] },
+    { "word": "inside", "q": "What is the opposite of outside?", "say": "Come inside the house.", "also": ["in side"] },
+    { "word": "sense", "q": "Seeing, hearing, smelling, tasting and touching are the five ____.", "say": "We have five senses.", "also": ["senses", "since", "cents"] },
+    { "word": "sight", "q": "The sense of smell uses your nose. Which sense uses your eyes?", "say": "It is the sense of sight.", "also": ["site", "cite", "sights"] },
+    { "word": "slippery", "q": "There is ice on the road. Be careful, or you will fall! The road is very ____.", "say": "The icy road is slippery.", "also": ["slippy"] },
+    { "word": "smell", "q": "Here is a pretty flower. What can you do with your nose?", "say": "I can smell the flower.", "also": ["smells", "smelling"] },
+    { "word": "sticky", "q": "You have honey on your fingers. How do your fingers feel?", "say": "My fingers feel sticky.", "also": ["stickie"] },
+    { "word": "taste", "q": "Is this soup good? Use your tongue and ____ it!", "say": "I want to taste the soup.", "also": ["tastes", "tasting", "taste it"] },
+    { "word": "tongue", "q": "It is in your mouth. You lick ice cream with it. What is it?", "say": "It is my tongue.", "also": ["tongues", "tung", "tong"] },
+    { "word": "touch", "q": "The pan is very hot. Don't ____ it with your hand!", "say": "Don't touch the hot pan.", "also": ["touching"] },
+    { "word": "mystery", "q": "Nobody knows what happened. Nobody knows why. It is a big ____. It starts with M.", "say": "It is a big mystery.", "also": ["mysteries"] },
+    { "word": "grill", "q": "We cook meat over a fire in the garden. We ____ the meat. It starts with G.", "say": "We grill the meat.", "also": ["grills", "grilled", "grilling", "grille"] },
+    { "word": "guess", "q": "I have a surprise in my hand. You can't look! Can you ____ what it is?", "say": "Can you guess what it is?", "also": ["guessed", "guessing"] },
+    { "word": "noisy", "q": "What is the opposite of quiet? It starts with N.", "say": "The party is noisy.", "also": ["noisey"] },
+    { "word": "take off", "q": "You come home and it is warm. What do you do with your coat? You ____ ____ your coat.", "say": "I take off my coat.", "also": ["takeoff", "take it off", "take my coat off", "taking off"] },
+    { "word": "stripe", "q": "A zebra has black and white lines on its body. What do we call these lines?", "say": "They are stripes.", "also": ["stripes", "striped"] },
+    { "word": "soft", "q": "A rock is hard, but a pillow is not hard. A pillow is ____.", "say": "My pillow is soft.", "also": ["softer"] },
+    { "word": "creamy", "q": "This soup has a lot of cream in it. How is the soup? It starts with C.", "say": "The soup is creamy.", "also": ["creamie"] }
+  ]
+}

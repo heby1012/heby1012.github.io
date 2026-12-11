@@ -412,3 +412,14 @@ main.cross { gap: 10px; padding-bottom: 0; }
 .key:active { background: var(--primary-container); }
 .key.wide { flex: 1.6; max-width: 70px; }
 .result .list { width: 100%; text-align: left; margin-bottom: 16px; }
+
+/* 말하기 퀴즈 */
+.ask-q { font-size: 24px; font-weight: 700; line-height: 1.45; margin: 12px 0 16px; }
+.ask-mic { min-height: 72px; font-size: 22px; }
+.ask-mic.on { background: #2E7D32; animation: ask-pulse 1.2s infinite; }
+@keyframes ask-pulse { 50% { opacity: .65; } }
+.ask-answer { text-align: center; }
+.ask-answer b { font-size: 34px; color: #2E7D32; vertical-align: middle; }
+.ask-answer .icon { vertical-align: middle; }
+.ask-answer span { display: block; font-size: 20px; font-weight: 700; }
+.ask-answer i { display: block; margin-top: 4px; font-style: normal; font-size: 18px; color: var(--muted); }

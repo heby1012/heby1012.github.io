@@ -308,6 +308,7 @@ function renderHome() {
     ${menu('📖', '카드 학습', '카드를 넘기며 단어 외우기', '#FFCC80', '#/cards/all')}
     ${menu('✏️', '퀴즈', '뜻 맞히기 10문제', '#90CAF9', '#/quiz/all')}
     ${menu('✍️', '철자 쓰기', '뜻 보고 영어 철자 쓰기 10문제', '#F48FB1', '#/spell/all')}
+    ${menu('🗣️', '말하기 퀴즈', '영어 질문을 듣고 말로 대답하기', '#80CBC4', '#/ask')}
     ${menu('📋', '단어 목록', '단어를 한눈에 보기', '#A5D6A7', '#/list/all')}
     ${menu('🧩', '크로스 퍼즐', crossMenuText(), '#FFF59D', '#/cross')}
     ${menu('🎧', 'Shadowing', '영상 보며 문장마다 따라 말하기', '#CE93D8', '#/shadow')}
@@ -578,6 +579,226 @@ function nextSpell() {
   spell.result = null;
   renderSpell();
   window.scrollTo(0, 0);
+}
+
+// ───────── 말하기 퀴즈 ─────────
+// 영어 질문을 듣고 단어를 말로 답한다. 문제는 ask.json 에 단원별로 들어 있다.
+const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+let ask = null;
+let askRec = null; // 지금 듣고 있는 음성 인식
+let askBank = null;
+
+async function loadAskBank() {
+  if (!askBank) {
+    const res = await fetch('ask.json');
+    if (!res.ok) throw new Error('ask.json ' + res.status);
+    askBank = await res.json();
+  }
+  return askBank;
+}
+
+function askQuestions(words) {
+  return words.flatMap(w => {
+    const q = (askBank[w.unit] || []).find(x => x.word === w.english.trim().toLowerCase());
+    return q ? [{ ...q, korean: w.korean }] : [];
+  });
+}
+
+function stopAsk() {
+  const rec = askRec;
+  askRec = null; // 먼저 비워서 늦게 오는 결과를 버린다
+  rec?.abort();
+  if (ask) window.speechSynthesis?.cancel();
+  ask = null;
+}
+
+async function startAsk() {
+  const top = header('말하기 퀴즈');
+  $app.innerHTML = top + empty('문제를 불러오는 중…');
+  try {
+    await loadAskBank();
+  } catch {
+    if (state.screen === 'ask') $app.innerHTML = top + empty('문제를 불러오지 못했어요. 인터넷을 확인해 주세요.');
+    return;
+  }
+  if (state.screen !== 'ask') return;
+  const items = shuffle(askQuestions(wordsFor('all'))).slice(0, 10);
+  if (!items.length) {
+    const ready = Object.keys(askBank).filter(u => state.allWords.some(w => w.unit === u));
+    $app.innerHTML = top + `<main>
+      <div class="info">이 단원은 아직 문제가 없어요. 아래 단원은 풀 수 있어요.</div>
+      ${ready.map(u => `<button class="btn block" data-act="askUnit" data-v="${esc(u)}">${esc(u)}</button>`).join('')}
+    </main>`;
+    return;
+  }
+  ask = { items, i: 0, score: 0, missed: [] };
+  askReset();
+  renderAsk();
+  askHear();
+}
+
+// phase: q 문제 | ok 맞음 | show 정답 보고 따라 말하기 | self 음성 인식이 안 될 때 스스로 채점
+function askReset() {
+  Object.assign(ask, { phase: 'q', tries: 0, heard: '', msg: '', listening: false });
+}
+
+const askNow = () => ask.items[ask.i];
+const askHear = () => speak(askNow().q.replace(/_{2,}/g, 'blank'));
+
+const normAsk = s => s.toLowerCase().replace(/[^a-z ]+/g, ' ').replace(/\s+/g, ' ').trim();
+// 문장으로 답해도 그 안에 정답 단어가 있으면 맞은 것으로 본다
+const askMatch = (text, q) => [q.word, ...(q.also || [])].some(a => ` ${normAsk(text)} `.includes(` ${normAsk(a)} `));
+
+function renderAsk() {
+  const a = ask, total = a.items.length;
+  const top = header('말하기 퀴즈');
+  if (a.i >= total) {
+    const ratio = a.score / total;
+    const [emoji, cheer] =
+      a.score === total ? ['🏆', '모두 맞혔어요! 최고예요!'] :
+      ratio >= 0.8 ? ['🌟', '아주 잘했어요!'] :
+      ratio >= 0.5 ? ['👍', '잘했어요! 조금만 더 연습해요.'] :
+      ['💪', '괜찮아요! 다시 한 번 해 봐요.'];
+    $app.innerHTML = top + `<main><div class="result">
+      <div class="emoji">${emoji}</div>
+      <h2>${total}문제 중 ${a.score}개 맞았어요!</h2>
+      <p>${cheer}</p>
+      ${a.missed.length ? `<div class="label">다시 볼 단어</div><div class="list">${a.missed.map(q => `
+        <div class="item"><div class="text"><b>${esc(q.word)}</b><span>${esc(q.korean)}</span></div>${speakBtn(q.word)}</div>`).join('')}</div>` : ''}
+      <button class="btn" data-act="askRetry">다시 하기</button>
+      <button class="btn outline" data-act="nav" data-href="#/">처음으로</button>
+    </div></main>`;
+    return;
+  }
+
+  const q = askNow();
+  const btn = (act, label, cls = '') => `<button class="btn ${cls}" data-act="${act}">${label}</button>`;
+  const mic = label => SpeechRec
+    ? `<button class="btn block ask-mic ${a.listening ? 'on' : ''}" data-act="askMic">${a.listening ? '👂 듣고 있어요…' : label}</button>` : '';
+  const heard = a.heard ? `<div class="info">이렇게 들렸어요: <b>${esc(a.heard)}</b></div>` : '';
+  const answer = `<div class="ask-answer"><b>${esc(q.word)}</b>${speakBtn(q.word + '. ' + q.say)}<span>${esc(q.korean)}</span><i>${esc(q.say)}</i></div>`;
+  const next = btn('askNext', a.i + 1 < total ? '다음 문제 ▶' : '결과 보기', 'block');
+
+  let body;
+  if (a.phase === 'ok') {
+    body = `<div class="feedback ok">⭕ ${a.msg || '맞았어요! 🎉'}</div>${answer}${heard}${next}`;
+  } else if (a.phase === 'show') {
+    body = `<div class="feedback no">정답을 듣고 따라 말해 봐요</div>${answer}
+      ${a.msg ? `<div class="feedback">${a.msg}</div>` : ''}${heard}
+      ${mic('🎤 따라 말하기')}
+      <div class="row">${a.tries ? btn('askMine', '맞게 말했어요', 'small outline') : ''}${btn('askNext', a.i + 1 < total ? '다음 문제 ▶' : '결과 보기', 'small outline')}</div>`;
+  } else if (a.phase === 'self') {
+    body = `${answer}<div class="info">방금 말한 것과 같나요?</div>
+      <div class="row">${btn('askMine', '⭕ 맞았어요', 'small')}${btn('askWrong', '❌ 틀렸어요', 'small outline')}</div>`;
+  } else {
+    body = `${a.msg ? `<div class="feedback no">${a.msg}</div>` : ''}${heard}
+      ${mic(a.tries ? '🎤 다시 말하기' : '🎤 말하기')}
+      ${SpeechRec ? '' : `<div class="info">이 브라우저는 말을 알아듣지 못해요. 크롬에서 열면 자동으로 채점돼요. 지금은 소리 내어 말하고 정답을 확인해요.</div>${btn('askSelf', '말했어요! 정답 보기', 'block')}`}
+      <div class="row">${a.tries ? btn('askMine', '맞게 말했어요', 'small outline') : ''}${btn('askGiveUp', '모르겠어요', 'small outline')}</div>`;
+  }
+
+  $app.innerHTML = top + `<main>
+    <div class="progress-text">${a.i + 1} / ${total}</div>
+    <div class="progress"><div style="width:${((a.i + 1) / total) * 100}%"></div></div>
+    <div class="question">
+      <div class="ask">질문을 듣고 영어로 대답해 보세요</div>
+      <div class="ask-q">${esc(q.q)}</div>
+      ${btn('askHear', '🔊 다시 듣기', 'small outline')}
+    </div>
+    ${body}
+  </main>`;
+}
+
+function askMic() {
+  if (askRec) { askRec.stop(); return; }
+  window.speechSynthesis?.cancel(); // 앱 소리를 아이 말로 듣지 않게 한다
+  const rec = new SpeechRec();
+  rec.lang = 'en-US';
+  rec.maxAlternatives = 5;
+  askRec = rec;
+  let texts = null, error = '';
+  rec.onresult = e => { texts = [...e.results[0]].map(r => r.transcript.trim()).filter(Boolean); };
+  rec.onerror = e => { error = e.error; };
+  rec.onend = () => {
+    if (askRec !== rec) return; // 다른 문제나 화면으로 넘어갔다
+    askRec = null;
+    ask.listening = false;
+    if (texts?.length) askHeard(texts); else askMicFailed(error);
+  };
+  ask.listening = true;
+  ask.msg = '';
+  ask.heard = '';
+  renderAsk();
+  try {
+    rec.start();
+  } catch {
+    askRec = null;
+    ask.listening = false;
+    askMicFailed('');
+  }
+}
+
+// 소리를 못 들은 것은 틀린 것으로 치지 않는다
+function askMicFailed(error) {
+  ask.msg = {
+    'not-allowed': '마이크를 쓸 수 없어요. 주소창 왼쪽을 눌러 마이크를 허용해 주세요.',
+    'service-not-allowed': '이 브라우저에서는 말을 알아들을 수 없어요. 크롬으로 열어 주세요.',
+    'audio-capture': '마이크를 찾지 못했어요.',
+    network: '인터넷이 안 돼서 알아듣지 못했어요.',
+  }[error] || '잘 안 들렸어요. 조금 더 크게 말해 볼까요?';
+  renderAsk();
+}
+
+function askHeard(texts) {
+  const q = askNow();
+  const hit = texts.find(t => askMatch(t, q));
+  ask.heard = hit || texts[0];
+  if (hit) { askRight(); return; }
+  ask.tries++;
+  if (ask.phase === 'show') {
+    ask.msg = '한 번 더 따라 말해 볼까요?';
+    speak(q.word);
+  } else if (ask.tries >= 2) {
+    askShow();
+    return;
+  } else {
+    ask.msg = '아쉬워요! 한 번 더 말해 볼까요?';
+    speak('Not quite. Try again!');
+  }
+  renderAsk();
+}
+
+function askRight() {
+  const q = askNow();
+  if (ask.phase === 'show') ask.msg = '잘 따라 말했어요! 👏';
+  else { ask.score++; ask.msg = ''; }
+  ask.phase = 'ok';
+  speak(`That's right! ${q.say}`);
+  renderAsk();
+}
+
+// 정답을 보여 주고 따라 말하게 한다
+function askShow() {
+  const q = askNow();
+  ask.missed.push(q);
+  Object.assign(ask, { phase: 'show', tries: 0, msg: '' });
+  speak(`${q.word}. ${q.say}`);
+  renderAsk();
+}
+
+function askCancelMic() {
+  const rec = askRec;
+  askRec = null;
+  rec?.abort();
+  ask.listening = false;
+}
+
+function askNext() {
+  ask.i++;
+  askReset();
+  renderAsk();
+  window.scrollTo(0, 0);
+  if (ask.i < ask.items.length) askHear();
 }
 
 // ───────── 단어 목록 ─────────
@@ -1847,6 +2068,7 @@ function route() {
   state.src = s;
   if (screen !== 'settings') settingsMsg = null;
   stopShadow();
+  stopAsk();
   cross = null;
   if (screen === 'shadow' || screen === 'repeat') {
     // 따라 말하기 메뉴는 없앴다. 예전 #/repeat 주소는 Shadowing 으로 연다
@@ -1854,6 +2076,7 @@ function route() {
   }
   else if (screen === 'cards') startCards(s);
   else if (screen === 'spell') startSpell(s);
+  else if (screen === 'ask') startAsk();
   else if (screen === 'quiz') startQuiz(s);
   else if (screen === 'list') renderList(s);
   else if (screen === 'cross') src && src !== 'all' ? startCross(Number(src) - 1) : renderCrossList();
@@ -1904,6 +2127,15 @@ const actions = {
   crossKey: el => crossType(el.dataset.k),
   crossCell: el => crossTapCell(Number(el.dataset.x), Number(el.dataset.y)),
   crossClue: el => { selectCrossWord(Number(el.dataset.i)); renderCross(); },
+  askMic: () => askMic(),
+  askHear: () => { askCancelMic(); askHear(); renderAsk(); },
+  askGiveUp: () => { askCancelMic(); askShow(); },
+  askMine: () => { askCancelMic(); askRight(); },
+  askSelf: () => { ask.phase = 'self'; speak(askNow().word); renderAsk(); },
+  askWrong: () => askShow(),
+  askNext: () => { askCancelMic(); askNext(); },
+  askRetry: () => { stopAsk(); startAsk(); },
+  askUnit: el => { setBook(BOOKS.find(b => inBook({ unit: el.dataset.v }, b)) || state.book); setUnit(el.dataset.v); startAsk(); },
   spellRetry: () => startSpell(spell.src),
   rpPlay: () => toggleFreePlay(),
   rpRec: () => toggleFreeRecord(),
