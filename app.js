@@ -1447,10 +1447,12 @@ function renderFree() {
   const f = fr;
   const top = header('자유 녹음');
   const rec = f.recorder || f.starting;
+  const redoKey = f.draft ? f.draft.redo : f.redo;
+  const redoNo = redoKey ? f.takes.findIndex(t => t.key === redoKey) + 1 : 0;
   let main;
   if (f.draft) {
     main = `<div class="free-draft">
-      <div class="label">방금 말한 영어 문장을 적어 주세요</div>
+      <div class="label">${redoNo ? `${redoNo}번을 다시 녹음했어요. 문장을 확인해 주세요` : '방금 말한 영어 문장을 적어 주세요'}</div>
       <button class="btn small outline" data-act="frHearDraft">▶ 방금 녹음 듣기 (${fmtTime(f.draft.len)})</button>
       ${f.draft.stt === 'wait' ? '<div class="free-wait"><span class="spin"></span>글자로 바꾸는 중이에요. 잠깐만 기다려요…</div>'
         : f.draft.stt === 'done' ? '<div class="info">✍️ 들린 대로 적었어요. 틀린 곳이 있으면 고쳐 주세요.</div>'
@@ -1458,20 +1460,22 @@ function renderFree() {
       <textarea id="free-text" rows="2" placeholder="${f.draft.stt === 'wait' ? '곧 여기에 문장이 나와요…' : '예: I like pizza.'}" autocapitalize="sentences" spellcheck="false">${esc(f.draft.text || '')}</textarea>
       <div class="row">
         <button class="btn" data-act="frSave">저장하기</button>
-        <button class="btn outline" data-act="frDiscard">버리기</button>
+        <button class="btn outline" data-act="frDiscard">${redoNo ? '원래대로' : '버리기'}</button>
       </div>
     </div>`;
   } else {
-    main = `<button class="btn block free-rec ${rec ? 'on' : ''}" data-act="frRec" ${f.starting ? 'disabled' : ''} data-free-timer>
+    main = `${redoNo && rec ? `<div class="label">🎤 ${redoNo}번을 다시 녹음하고 있어요</div>` : ''}
+    <button class="btn block free-rec ${rec ? 'on' : ''}" data-act="frRec" ${f.starting ? 'disabled' : ''} data-free-timer>
       ${f.starting ? '마이크 켜는 중…' : f.recorder ? `■ 녹음 끝내기 ${fmtTime((Date.now() - f.since) / 1000)}` : '🎤 녹음하기'}</button>
     ${f.recorder && f.stt ? `<div class="free-live" data-free-live>${esc(sttText(f.stt) || '👂 듣고 있어요…')}</div>` : ''}
     <div class="info">하고 싶은 말을 영어로 자유롭게 녹음해요. 끝나면 말한 문장이 저절로 적혀요.</div>`;
   }
   const list = f.takes.map((t, n) => `
-    <div class="clip ${f.playing === t.key ? 'on' : ''}">
+    <div class="clip ${f.playing === t.key || redoKey === t.key ? 'on' : ''}">
       <button class="icon" data-act="frPlay" data-key="${esc(t.key)}" aria-label="듣기">${f.playing === t.key ? '■' : '▶'}</button>
       <div class="txt" data-act="frEdit" data-key="${esc(t.key)}"><b>${n + 1}. ${esc(t.text)}</b><small>${fmtTime(t.len)} · 눌러서 고치기</small></div>
-      <button class="icon" data-act="frDel" data-key="${esc(t.key)}" aria-label="지우기">🗑</button>
+      <button class="icon" data-act="frRedo" data-key="${esc(t.key)}" aria-label="다시 녹음" ${f.draft || (rec && f.redo !== t.key) ? 'disabled' : ''}>${rec && f.redo === t.key ? '■' : '🎤'}</button>
+      <button class="icon" data-act="frDel" data-key="${esc(t.key)}" aria-label="지우기" ${rec || f.draft ? 'disabled' : ''}>🗑</button>
     </div>`).join('');
   $app.innerHTML = top + `<main>
     ${main}
@@ -1595,11 +1599,14 @@ function applyStt(f, s) {
   renderFree();
 }
 
-async function toggleFreeTake() {
+async function toggleFreeTake(redoKey = null) {
   const f = fr;
   if (f.starting) return;
   if (f.recorder) { f.recorder.stop(); finishStt(f); return; }
+  if (f.draft) return;
+  stopFreeAll();
   stopFreeAudio();
+  f.redo = redoKey;
   f.starting = true;
   renderFree();
   let stream;
@@ -1607,6 +1614,7 @@ async function toggleFreeTake() {
     stream = await navigator.mediaDevices.getUserMedia({ audio: true });
   } catch {
     f.starting = false;
+    f.redo = null;
     renderFree();
     alert('마이크를 쓸 수 없어요. 크롬에서 열고 마이크 사용을 허용해 주세요.');
     return;
@@ -1622,8 +1630,11 @@ async function toggleFreeTake() {
     f.recorder = null;
     const blob = new Blob(chunks, { type: rec.mimeType });
     if (fr !== f) return; // 녹음 중에 화면을 나갔다
+    const old = f.takes.find(t => t.key === f.redo);
+    f.redo = null;
     if (!blob.size) alert('녹음이 안 됐어요. 조금 더 길게 말하고 다시 눌러 주세요.');
-    else f.draft = { blob, len: (Date.now() - f.since) / 1000, created: Date.now(), text: '', stt: STT_URL || f.pendingStt ? 'wait' : null, sttRef: f.pendingStt };
+    // 다시 녹음이면 원래 문장을 넣어 두고, 받아 적은 문장이 오면 바꾼다
+    else f.draft = { blob, len: (Date.now() - f.since) / 1000, created: old ? old.created : Date.now(), redo: old?.key || null, text: old?.text || '', stt: STT_URL || f.pendingStt ? 'wait' : null, sttRef: f.pendingStt };
     renderFree();
     if (f.draft?.stt !== 'wait') document.getElementById('free-text')?.focus();
     else if (STT_URL) transcribeDraft(f, f.draft);
@@ -1648,9 +1659,11 @@ async function saveFreeDraft() {
   if (!text) { alert('말한 문장을 적어 주세요.'); return; }
   stopFreeAudio();
   const take = { blob: d.blob, text, len: d.len, created: d.created };
-  const key = `free:${d.created}`;
+  const key = d.redo || `free:${d.created}`;
   await recStore.put(key, take).catch(() => {});
-  f.takes.push({ ...take, key });
+  const at = f.takes.findIndex(t => t.key === key);
+  if (at >= 0) f.takes[at] = { ...take, key };
+  else f.takes.push({ ...take, key });
   f.draft = null;
   renderFree();
 }
@@ -1766,7 +1779,7 @@ function stopFree() {
   if (f.recorder?.state === 'recording') f.recorder.stop();
   if (f.stt) { f.stt.on = false; f.stt.end = null; f.stt.rec?.abort(); }
   const d = f.draft;
-  if (d) recStore.put(`free:${d.created}`, { blob: d.blob, text: (d.text || '').trim() || '(문장을 안 적었어요)', len: d.len, created: d.created }).catch(() => {});
+  if (d) recStore.put(d.redo || `free:${d.created}`, { blob: d.blob, text: (d.text || '').trim() || '(문장을 안 적었어요)', len: d.len, created: d.created }).catch(() => {});
 }
 
 // ───────── 크로스 퍼즐 ─────────
@@ -2229,8 +2242,9 @@ const actions = {
   crossCell: el => crossTapCell(Number(el.dataset.x), Number(el.dataset.y)),
   crossClue: el => { selectCrossWord(Number(el.dataset.i)); renderCross(); },
   frRec: () => toggleFreeTake(),
+  frRedo: el => toggleFreeTake(el.dataset.key),
   frSave: () => saveFreeDraft(),
-  frDiscard: () => { if (confirm('방금 녹음을 버릴까요?')) { stopFreeAudio(); fr.draft = null; renderFree(); } },
+  frDiscard: () => { if (confirm(fr.draft.redo ? '다시 녹음한 것을 버리고 원래 녹음을 그대로 둘까요?' : '방금 녹음을 버릴까요?')) { stopFreeAudio(); fr.draft = null; renderFree(); } },
   frHearDraft: () => playFreeBlob(fr.draft.blob),
   frPlay: el => playFree(el.dataset.key),
   frEdit: el => editFree(el.dataset.key),
