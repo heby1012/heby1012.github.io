@@ -1452,6 +1452,9 @@ function renderFree() {
     main = `<div class="free-draft">
       <div class="label">방금 말한 영어 문장을 적어 주세요</div>
       <button class="btn small outline" data-act="frHearDraft">▶ 방금 녹음 듣기 (${fmtTime(f.draft.len)})</button>
+      ${f.draft.stt === 'wait' ? '<div class="info">✍️ 말한 것을 글자로 바꾸는 중…</div>'
+        : f.draft.stt === 'done' ? '<div class="info">✍️ 들린 대로 적었어요. 틀린 곳이 있으면 고쳐 주세요.</div>'
+        : f.draft.stt === 'none' ? '<div class="info">글자로 바꾸지 못했어요. 직접 적어 주세요.</div>' : ''}
       <textarea id="free-text" rows="2" placeholder="예: I like pizza." autocapitalize="sentences" spellcheck="false">${esc(f.draft.text || '')}</textarea>
       <div class="row">
         <button class="btn" data-act="frSave">저장하기</button>
@@ -1461,7 +1464,8 @@ function renderFree() {
   } else {
     main = `<button class="btn block free-rec ${rec ? 'on' : ''}" data-act="frRec" ${f.starting ? 'disabled' : ''} data-free-timer>
       ${f.starting ? '마이크 켜는 중…' : f.recorder ? `■ 녹음 끝내기 ${fmtTime((Date.now() - f.since) / 1000)}` : '🎤 녹음하기'}</button>
-    <div class="info">하고 싶은 말을 영어로 자유롭게 녹음해요. 끝나면 말한 문장을 적어요.</div>`;
+    ${f.recorder && f.stt ? `<div class="free-live" data-free-live>${esc(sttText(f.stt) || '👂 듣고 있어요…')}</div>` : ''}
+    <div class="info">하고 싶은 말을 영어로 자유롭게 녹음해요. 끝나면 말한 문장이 저절로 적혀요.</div>`;
   }
   const list = f.takes.map((t, n) => `
     <div class="clip ${f.playing === t.key ? 'on' : ''}">
@@ -1478,13 +1482,91 @@ function renderFree() {
       </div>
       <div class="clip-list">${list}</div>` : empty('아직 녹음이 없어요.')}
   </main>`;
-  if (f.draft) document.getElementById('free-text')?.addEventListener('input', e => { if (fr?.draft) fr.draft.text = e.target.value; });
+  if (f.draft) document.getElementById('free-text')?.addEventListener('input', e => {
+    if (fr?.draft) Object.assign(fr.draft, { text: e.target.value, typed: true });
+  });
+}
+
+// ── 녹음하면서 크롬 음성 인식으로 말한 문장을 받아 적는다 (무료, 인터넷 필요) ──
+const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+// 받아 적은 글: 끝난 조각들 + 지금 듣고 있는 조각
+const sttText = s => [s.done, s.final, s.interim].join(' ').replace(/\s+/g, ' ').trim();
+
+// 첫 글자를 대문자로, i 는 I 로, 끝에 마침표가 없으면 붙인다
+function tidySentence(t) {
+  t = t.replace(/\s+/g, ' ').trim().replace(/\bi\b/g, 'I');
+  if (!t) return '';
+  t = t[0].toUpperCase() + t.slice(1);
+  return /[.?!]$/.test(t) ? t : t + '.';
+}
+
+function startStt(f) {
+  if (!SpeechRec) return null;
+  const s = { on: true, done: '', final: '', interim: '', rec: null, end: null };
+  const begin = () => {
+    const rec = new SpeechRec();
+    rec.lang = 'en-US';
+    rec.continuous = true;
+    rec.interimResults = true;
+    rec.onresult = e => {
+      s.final = ''; s.interim = '';
+      for (const r of e.results) s[r.isFinal ? 'final' : 'interim'] += ' ' + r[0].transcript;
+      const live = document.querySelector('[data-free-live]');
+      if (live && fr === f) live.textContent = sttText(s) || '👂 듣고 있어요…';
+    };
+    rec.onerror = e => { if (/not-allowed|service-not-allowed|audio-capture/.test(e.error)) s.on = false; };
+    rec.onend = () => {
+      // 이번 조각을 쌓아 둔다. 말을 쉬면 크롬이 듣기를 멈추므로 녹음 중이면 다시 켠다
+      s.done = sttText(s);
+      s.final = s.interim = '';
+      if (s.on && f.recorder && fr === f) {
+        try { rec.start(); return; } catch {}
+      }
+      s.rec = null;
+      s.end?.();
+    };
+    s.rec = rec;
+    try { rec.start(); } catch { s.rec = null; }
+  };
+  begin();
+  return s;
+}
+
+// 녹음을 끝낼 때: 남은 말을 마저 받고 나서 문장 칸을 채운다
+function finishStt(f) {
+  const s = f.stt;
+  f.stt = null;
+  f.pendingStt = s; // 곧 만들어질 이 녹음의 문장 칸에 채운다
+  if (!s) return;
+  s.on = false;
+  const fill = () => {
+    if (s.finished) return;
+    s.end = null;
+    clearTimeout(s.timer);
+    s.finished = true;
+    s.text = tidySentence(s.done || sttText(s));
+    if (fr === f) applyStt(f, s);
+  };
+  if (!s.rec) { fill(); return; }
+  s.end = fill;
+  s.timer = setTimeout(() => { s.rec?.abort(); s.done = s.done || sttText(s); fill(); }, 4000);
+  try { s.rec.stop(); } catch { fill(); }
+}
+
+// 받아 적기가 끝났고 그 녹음의 문장 칸이 열려 있으면 채운다 (늦게 온 결과가 다음 녹음에 들어가지 않게)
+function applyStt(f, s) {
+  const d = f.draft;
+  if (!s.finished || !d || d.sttRef !== s || d.stt !== 'wait') return;
+  d.stt = s.text ? 'done' : 'none';
+  if (!d.typed && s.text) d.text = s.text; // 아이가 먼저 적기 시작했으면 덮어쓰지 않는다
+  renderFree();
 }
 
 async function toggleFreeTake() {
   const f = fr;
   if (f.starting) return;
-  if (f.recorder) { f.recorder.stop(); return; }
+  if (f.recorder) { f.recorder.stop(); finishStt(f); return; }
   stopFreeAudio();
   f.starting = true;
   renderFree();
@@ -1509,19 +1591,21 @@ async function toggleFreeTake() {
     const blob = new Blob(chunks, { type: rec.mimeType });
     if (fr !== f) return; // 녹음 중에 화면을 나갔다
     if (!blob.size) alert('녹음이 안 됐어요. 조금 더 길게 말하고 다시 눌러 주세요.');
-    else f.draft = { blob, len: (Date.now() - f.since) / 1000, created: Date.now(), text: '' };
+    else f.draft = { blob, len: (Date.now() - f.since) / 1000, created: Date.now(), text: '', stt: f.pendingStt ? 'wait' : null, sttRef: f.pendingStt };
     renderFree();
-    document.getElementById('free-text')?.focus();
+    if (f.draft?.stt === 'wait') applyStt(f, f.pendingStt); // 받아 적기가 녹음보다 먼저 끝났을 때
+    else document.getElementById('free-text')?.focus();
   };
   f.recorder = rec;
   f.since = Date.now();
   rec.start(250);
+  f.stt = startStt(f);
   renderFree();
   f.tick = setInterval(() => {
     const b = document.querySelector('[data-free-timer]');
     if (b && f.recorder) b.textContent = `■ 녹음 끝내기 ${fmtTime((Date.now() - f.since) / 1000)}`;
   }, 500);
-  setTimeout(() => { if (rec.state === 'recording') rec.stop(); }, 180000); // 깜빡하면 3분 뒤 멈춘다
+  setTimeout(() => { if (rec.state === 'recording' && fr === f) toggleFreeTake(); }, 180000); // 깜빡하면 3분 뒤 멈춘다
 }
 
 async function saveFreeDraft() {
@@ -1646,6 +1730,7 @@ function stopFree() {
   fr = null;
   clearInterval(f.tick);
   if (f.recorder?.state === 'recording') f.recorder.stop();
+  if (f.stt) { f.stt.on = false; f.stt.end = null; f.stt.rec?.abort(); }
   const d = f.draft;
   if (d) recStore.put(`free:${d.created}`, { blob: d.blob, text: (d.text || '').trim() || '(문장을 안 적었어요)', len: d.len, created: d.created }).catch(() => {});
 }

@@ -420,3 +420,4 @@ main.cross { gap: 10px; padding-bottom: 0; }
 .free-draft textarea { width: 100%; padding: 12px; border: 2px solid var(--primary); border-radius: 12px; font: inherit; font-size: 20px; resize: vertical; }
 .free-draft textarea:focus { outline: none; box-shadow: 0 0 0 3px var(--primary-container); }
 .clip .txt[data-act] { cursor: pointer; }
+.free-live { min-height: 56px; padding: 12px 16px; border-radius: 14px; background: #fff; font-size: 20px; font-weight: 700; color: var(--text); }
