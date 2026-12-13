@@ -1455,9 +1455,6 @@ function renderFree() {
       ${f.draft.stt === 'wait' ? '<div class="free-wait"><span class="spin"></span>글자로 바꾸는 중이에요. 잠깐만 기다려요…</div>'
         : f.draft.stt === 'done' ? '<div class="info">✍️ 들린 대로 적었어요. 틀린 곳이 있으면 고쳐 주세요.</div>'
         : f.draft.stt === 'none' ? `<div class="info">글자로 바꾸지 못했어요${f.draft.sttErr ? ` (${esc(f.draft.sttErr)})` : ''}.</div>` : ''}
-      ${f.draft.stt === 'wait' ? '' : !SpeechRec ? '<div class="info">이 브라우저는 글자 바꾸기를 못 해요. 크롬에서 열면 돼요.</div>'
-        : f.draft.saying ? `<button class="btn block free-rec on" data-act="frSay">👂 듣고 있어요… (다 말하면 눌러요)</button>`
-        : `<button class="btn block outline" data-act="frSay">🗣️ 한 번 더 말하면 글자로 적어 줄게요</button>`}
       <textarea id="free-text" rows="2" placeholder="${f.draft.stt === 'wait' ? '곧 여기에 문장이 나와요…' : '예: I like pizza.'}" autocapitalize="sentences" spellcheck="false">${esc(f.draft.text || '')}</textarea>
       <div class="row">
         <button class="btn" data-act="frSave">저장하기</button>
@@ -1485,9 +1482,15 @@ function renderFree() {
       </div>
       <div class="clip-list">${list}</div>` : empty('아직 녹음이 없어요.')}
   </main>`;
-  if (f.draft) document.getElementById('free-text')?.addEventListener('input', e => {
-    if (fr?.draft) Object.assign(fr.draft, { text: e.target.value, typed: true });
-  });
+  const box = document.getElementById('free-text');
+  if (box) {
+    const fit = () => { box.style.height = 'auto'; box.style.height = box.scrollHeight + 4 + 'px'; };
+    fit();
+    box.addEventListener('input', e => {
+      fit();
+      if (fr?.draft) Object.assign(fr.draft, { text: e.target.value, typed: true });
+    });
+  }
 }
 
 // ── 녹음하면서 크롬 음성 인식으로 말한 문장을 받아 적는다 (무료, 인터넷 필요) ──
@@ -1582,38 +1585,6 @@ function finishStt(f) {
   try { s.rec.stop(); } catch { fill(); }
 }
 
-function sayDraft() {
-  const f = fr, d = f.draft;
-  if (!d || !SpeechRec) return;
-  if (d.saying) { d.saying.stop(); return; }
-  stopFreeAudio();
-  const rec = new SpeechRec();
-  rec.lang = 'en-US';
-  rec.interimResults = true;
-  rec.continuous = false;
-  let heard = '', err = '';
-  rec.onresult = e => {
-    heard = [...e.results].map(r => r[0].transcript).join(' ');
-    const t = document.getElementById('free-text');
-    if (t && fr === f && f.draft === d) t.value = heard;
-  };
-  rec.onerror = e => { err = e.error; };
-  rec.onend = () => {
-    if (d.saying !== rec) return;
-    d.saying = null;
-    if (fr !== f || f.draft !== d) return;
-    const text = tidySentence(heard);
-    if (text) Object.assign(d, { text, typed: true, stt: 'done', sttErr: '' });
-    renderFree();
-    if (!text) alert(err === 'not-allowed' || err === 'service-not-allowed' ? '마이크 사용을 허용해 주세요.'
-      : err === 'network' ? '인터넷이 연결돼야 글자로 바꿀 수 있어요.'
-      : `못 알아들었어요. 다시 눌러서 또박또박 말해 주세요.${err && err !== 'no-speech' ? ` (${err})` : ''}`);
-  };
-  d.saying = rec;
-  try { rec.start(); } catch (e) { d.saying = null; alert(`글자로 바꾸기를 시작하지 못했어요. (${e.message})`); }
-  renderFree();
-}
-
 // 받아 적기가 끝났고 그 녹음의 문장 칸이 열려 있으면 채운다 (늦게 온 결과가 다음 녹음에 들어가지 않게)
 function applyStt(f, s) {
   const d = f.draft;
@@ -1673,7 +1644,6 @@ async function toggleFreeTake() {
 
 async function saveFreeDraft() {
   const f = fr, d = f.draft;
-  if (d.saying) { const r = d.saying; d.saying = null; r.abort(); }
   const text = (document.getElementById('free-text')?.value ?? d.text).trim();
   if (!text) { alert('말한 문장을 적어 주세요.'); return; }
   stopFreeAudio();
@@ -1795,7 +1765,6 @@ function stopFree() {
   clearInterval(f.tick);
   if (f.recorder?.state === 'recording') f.recorder.stop();
   if (f.stt) { f.stt.on = false; f.stt.end = null; f.stt.rec?.abort(); }
-  if (f.draft?.saying) { const r = f.draft.saying; f.draft.saying = null; r.abort(); }
   const d = f.draft;
   if (d) recStore.put(`free:${d.created}`, { blob: d.blob, text: (d.text || '').trim() || '(문장을 안 적었어요)', len: d.len, created: d.created }).catch(() => {});
 }
@@ -2261,9 +2230,8 @@ const actions = {
   crossClue: el => { selectCrossWord(Number(el.dataset.i)); renderCross(); },
   frRec: () => toggleFreeTake(),
   frSave: () => saveFreeDraft(),
-  frDiscard: () => { if (confirm('방금 녹음을 버릴까요?')) { stopFreeAudio(); fr.draft?.saying?.abort(); fr.draft = null; renderFree(); } },
+  frDiscard: () => { if (confirm('방금 녹음을 버릴까요?')) { stopFreeAudio(); fr.draft = null; renderFree(); } },
   frHearDraft: () => playFreeBlob(fr.draft.blob),
-  frSay: () => sayDraft(),
   frPlay: el => playFree(el.dataset.key),
   frEdit: el => editFree(el.dataset.key),
   frDel: el => deleteFree(el.dataset.key),
