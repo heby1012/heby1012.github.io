@@ -1452,13 +1452,13 @@ function renderFree() {
     main = `<div class="free-draft">
       <div class="label">방금 말한 영어 문장을 적어 주세요</div>
       <button class="btn small outline" data-act="frHearDraft">▶ 방금 녹음 듣기 (${fmtTime(f.draft.len)})</button>
-      ${f.draft.stt === 'wait' ? '<div class="info">✍️ 말한 것을 글자로 바꾸는 중…</div>'
+      ${f.draft.stt === 'wait' ? '<div class="free-wait"><span class="spin"></span>글자로 바꾸는 중이에요. 잠깐만 기다려요…</div>'
         : f.draft.stt === 'done' ? '<div class="info">✍️ 들린 대로 적었어요. 틀린 곳이 있으면 고쳐 주세요.</div>'
         : f.draft.stt === 'none' ? `<div class="info">글자로 바꾸지 못했어요${f.draft.sttErr ? ` (${esc(f.draft.sttErr)})` : ''}.</div>` : ''}
       ${f.draft.stt === 'wait' ? '' : !SpeechRec ? '<div class="info">이 브라우저는 글자 바꾸기를 못 해요. 크롬에서 열면 돼요.</div>'
         : f.draft.saying ? `<button class="btn block free-rec on" data-act="frSay">👂 듣고 있어요… (다 말하면 눌러요)</button>`
         : `<button class="btn block outline" data-act="frSay">🗣️ 한 번 더 말하면 글자로 적어 줄게요</button>`}
-      <textarea id="free-text" rows="2" placeholder="예: I like pizza." autocapitalize="sentences" spellcheck="false">${esc(f.draft.text || '')}</textarea>
+      <textarea id="free-text" rows="2" placeholder="${f.draft.stt === 'wait' ? '곧 여기에 문장이 나와요…' : '예: I like pizza.'}" autocapitalize="sentences" spellcheck="false">${esc(f.draft.text || '')}</textarea>
       <div class="row">
         <button class="btn" data-act="frSave">저장하기</button>
         <button class="btn outline" data-act="frDiscard">버리기</button>
