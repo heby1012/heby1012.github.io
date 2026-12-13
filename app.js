@@ -1454,7 +1454,7 @@ function renderFree() {
       <button class="btn small outline" data-act="frHearDraft">▶ 방금 녹음 듣기 (${fmtTime(f.draft.len)})</button>
       ${f.draft.stt === 'wait' ? '<div class="info">✍️ 말한 것을 글자로 바꾸는 중…</div>'
         : f.draft.stt === 'done' ? '<div class="info">✍️ 들린 대로 적었어요. 틀린 곳이 있으면 고쳐 주세요.</div>'
-        : f.draft.stt === 'none' ? `<div class="info">녹음하면서 글자로 바꾸지 못했어요${f.draft.sttErr ? ` (${esc(f.draft.sttErr)})` : ''}.</div>` : ''}
+        : f.draft.stt === 'none' ? `<div class="info">글자로 바꾸지 못했어요${f.draft.sttErr ? ` (${esc(f.draft.sttErr)})` : ''}.</div>` : ''}
       ${f.draft.stt === 'wait' ? '' : !SpeechRec ? '<div class="info">이 브라우저는 글자 바꾸기를 못 해요. 크롬에서 열면 돼요.</div>'
         : f.draft.saying ? `<button class="btn block free-rec on" data-act="frSay">👂 듣고 있어요… (다 말하면 눌러요)</button>`
         : `<button class="btn block outline" data-act="frSay">🗣️ 한 번 더 말하면 글자로 적어 줄게요</button>`}
@@ -1492,6 +1492,31 @@ function renderFree() {
 
 // ── 녹음하면서 크롬 음성 인식으로 말한 문장을 받아 적는다 (무료, 인터넷 필요) ──
 const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+// 녹음 파일을 받아 적어 주는 Cloudflare 서버 (tools/stt-worker). 비어 있으면 크롬 음성 인식만 쓴다
+const STT_URL = 'https://wordbook-stt.devosiros.workers.dev';
+
+// 녹음이 끝나면 파일을 서버로 보내 문장을 받아 온다
+async function transcribeDraft(f, d) {
+  let text = '', err = '';
+  try {
+    const wav = encodeWav(await toMono(d.blob), EXPORT_RATE);
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 30000);
+    const res = await fetch(STT_URL, { method: 'POST', headers: { 'Content-Type': 'audio/wav' }, body: wav, signal: ctl.signal });
+    clearTimeout(timer);
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(body.error || `서버 ${res.status}`);
+    text = tidySentence(body.text || '');
+  } catch (e) {
+    err = e.name === 'AbortError' ? '시간 초과' : navigator.onLine === false ? '인터넷 연결 없음' : e.message;
+  }
+  if (fr !== f || f.draft !== d || d.stt !== 'wait') return;
+  d.stt = text ? 'done' : 'none';
+  d.sttErr = err;
+  if (!d.typed && text) d.text = text; // 아이가 먼저 적기 시작했으면 덮어쓰지 않는다
+  renderFree();
+}
 
 // 받아 적은 글: 끝난 조각들 + 지금 듣고 있는 조각
 const sttText = s => [s.done, s.final, s.interim].join(' ').replace(/\s+/g, ' ').trim();
@@ -1627,15 +1652,17 @@ async function toggleFreeTake() {
     const blob = new Blob(chunks, { type: rec.mimeType });
     if (fr !== f) return; // 녹음 중에 화면을 나갔다
     if (!blob.size) alert('녹음이 안 됐어요. 조금 더 길게 말하고 다시 눌러 주세요.');
-    else f.draft = { blob, len: (Date.now() - f.since) / 1000, created: Date.now(), text: '', stt: f.pendingStt ? 'wait' : null, sttRef: f.pendingStt };
+    else f.draft = { blob, len: (Date.now() - f.since) / 1000, created: Date.now(), text: '', stt: STT_URL || f.pendingStt ? 'wait' : null, sttRef: f.pendingStt };
     renderFree();
-    if (f.draft?.stt === 'wait') applyStt(f, f.pendingStt); // 받아 적기가 녹음보다 먼저 끝났을 때
-    else document.getElementById('free-text')?.focus();
+    if (f.draft?.stt !== 'wait') document.getElementById('free-text')?.focus();
+    else if (STT_URL) transcribeDraft(f, f.draft);
+    else applyStt(f, f.pendingStt); // 받아 적기가 녹음보다 먼저 끝났을 때
   };
   f.recorder = rec;
   f.since = Date.now();
   rec.start(250);
-  f.stt = startStt(f);
+  f.stt = STT_URL ? null : startStt(f);
+  f.pendingStt = null;
   renderFree();
   f.tick = setInterval(() => {
     const b = document.querySelector('[data-free-timer]');
