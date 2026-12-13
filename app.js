@@ -160,7 +160,6 @@ async function loadBuiltin() {
 // 단어가 바뀌면 공부 중인 카드·퀴즈는 그대로 두고, 목록 화면만 다시 그린다
 function refreshView() {
   if (state.screen === 'home') renderHome();
-  else if (state.screen === 'list') renderList(state.src);
   else if (state.screen === 'settings') renderSettings();
   else if (state.screen === 'cross' && !cross) renderCrossList();
 }
@@ -308,8 +307,7 @@ function renderHome() {
     ${menu('📖', '카드 학습', '카드를 넘기며 단어 외우기', '#FFCC80', '#/cards/all')}
     ${menu('✏️', '퀴즈', '뜻 맞히기 10문제', '#90CAF9', '#/quiz/all')}
     ${menu('✍️', '철자 쓰기', '뜻 보고 영어 철자 쓰기 10문제', '#F48FB1', '#/spell/all')}
-    ${menu('🗣️', '말하기 퀴즈', '영어 질문을 듣고 말로 대답하기', '#80CBC4', '#/ask')}
-    ${menu('📋', '단어 목록', '단어를 한눈에 보기', '#A5D6A7', '#/list/all')}
+    ${menu('🎙️', '자유 녹음', '하고 싶은 말을 녹음하고 문장 적기', '#A5D6A7', '#/free')}
     ${menu('🧩', '크로스 퍼즐', crossMenuText(), '#FFF59D', '#/cross')}
     ${menu('🎧', 'Shadowing', '영상 보며 문장마다 따라 말하기', '#CE93D8', '#/shadow')}
   </main>`;
@@ -579,249 +577,6 @@ function nextSpell() {
   spell.result = null;
   renderSpell();
   window.scrollTo(0, 0);
-}
-
-// ───────── 말하기 퀴즈 ─────────
-// 영어 질문을 듣고 단어를 말로 답한다. 문제는 ask.json 에 단원별로 들어 있다.
-const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
-let ask = null;
-let askRec = null; // 지금 듣고 있는 음성 인식
-let askBank = null;
-
-async function loadAskBank() {
-  if (!askBank) {
-    const res = await fetch('ask.json');
-    if (!res.ok) throw new Error('ask.json ' + res.status);
-    askBank = await res.json();
-  }
-  return askBank;
-}
-
-function askQuestions(words) {
-  return words.flatMap(w => {
-    const q = (askBank[w.unit] || []).find(x => x.word === w.english.trim().toLowerCase());
-    return q ? [{ ...q, korean: w.korean }] : [];
-  });
-}
-
-function stopAsk() {
-  const rec = askRec;
-  askRec = null; // 먼저 비워서 늦게 오는 결과를 버린다
-  rec?.abort();
-  if (ask) window.speechSynthesis?.cancel();
-  ask = null;
-}
-
-async function startAsk() {
-  const top = header('말하기 퀴즈');
-  $app.innerHTML = top + empty('문제를 불러오는 중…');
-  try {
-    await loadAskBank();
-  } catch {
-    if (state.screen === 'ask') $app.innerHTML = top + empty('문제를 불러오지 못했어요. 인터넷을 확인해 주세요.');
-    return;
-  }
-  if (state.screen !== 'ask') return;
-  const items = shuffle(askQuestions(wordsFor('all'))).slice(0, 10);
-  if (!items.length) {
-    const ready = Object.keys(askBank).filter(u => state.allWords.some(w => w.unit === u));
-    $app.innerHTML = top + `<main>
-      <div class="info">이 단원은 아직 문제가 없어요. 아래 단원은 풀 수 있어요.</div>
-      ${ready.map(u => `<button class="btn block" data-act="askUnit" data-v="${esc(u)}">${esc(u)}</button>`).join('')}
-    </main>`;
-    return;
-  }
-  ask = { items, i: 0, score: 0, missed: [] };
-  askReset();
-  renderAsk();
-  askHear();
-}
-
-// phase: q 문제 | ok 맞음 | show 정답 보고 따라 말하기 | self 음성 인식이 안 될 때 스스로 채점
-function askReset() {
-  Object.assign(ask, { phase: 'q', tries: 0, heard: '', msg: '', listening: false });
-}
-
-const askNow = () => ask.items[ask.i];
-const askHear = () => speak(askNow().q.replace(/_{2,}/g, 'blank'));
-
-const normAsk = s => s.toLowerCase().replace(/[^a-z ]+/g, ' ').replace(/\s+/g, ' ').trim();
-// 문장으로 답해도 그 안에 정답 단어가 있으면 맞은 것으로 본다
-const askMatch = (text, q) => [q.word, ...(q.also || [])].some(a => ` ${normAsk(text)} `.includes(` ${normAsk(a)} `));
-
-function renderAsk() {
-  const a = ask, total = a.items.length;
-  const top = header('말하기 퀴즈');
-  if (a.i >= total) {
-    const ratio = a.score / total;
-    const [emoji, cheer] =
-      a.score === total ? ['🏆', '모두 맞혔어요! 최고예요!'] :
-      ratio >= 0.8 ? ['🌟', '아주 잘했어요!'] :
-      ratio >= 0.5 ? ['👍', '잘했어요! 조금만 더 연습해요.'] :
-      ['💪', '괜찮아요! 다시 한 번 해 봐요.'];
-    $app.innerHTML = top + `<main><div class="result">
-      <div class="emoji">${emoji}</div>
-      <h2>${total}문제 중 ${a.score}개 맞았어요!</h2>
-      <p>${cheer}</p>
-      ${a.missed.length ? `<div class="label">다시 볼 단어</div><div class="list">${a.missed.map(q => `
-        <div class="item"><div class="text"><b>${esc(q.word)}</b><span>${esc(q.korean)}</span></div>${speakBtn(q.word)}</div>`).join('')}</div>` : ''}
-      <button class="btn" data-act="askRetry">다시 하기</button>
-      <button class="btn outline" data-act="nav" data-href="#/">처음으로</button>
-    </div></main>`;
-    return;
-  }
-
-  const q = askNow();
-  const btn = (act, label, cls = '') => `<button class="btn ${cls}" data-act="${act}">${label}</button>`;
-  const mic = label => SpeechRec
-    ? `<button class="btn block ask-mic ${a.listening ? 'on' : ''}" data-act="askMic">${a.listening ? '👂 듣고 있어요…' : label}</button>` : '';
-  const heard = a.heard ? `<div class="info">이렇게 들렸어요: <b>${esc(a.heard)}</b></div>` : '';
-  const answer = `<div class="ask-answer"><b>${esc(q.word)}</b>${speakBtn(q.word + '. ' + q.say)}<span>${esc(q.korean)}</span><i>${esc(q.say)}</i></div>`;
-  const next = btn('askNext', a.i + 1 < total ? '다음 문제 ▶' : '결과 보기', 'block');
-
-  let body;
-  if (a.phase === 'ok') {
-    body = `<div class="feedback ok">⭕ ${a.msg || '맞았어요! 🎉'}</div>${answer}${heard}${next}`;
-  } else if (a.phase === 'show') {
-    body = `<div class="feedback no">정답을 듣고 따라 말해 봐요</div>${answer}
-      ${a.msg ? `<div class="feedback">${a.msg}</div>` : ''}${heard}
-      ${mic('🎤 따라 말하기')}
-      <div class="row">${a.tries ? btn('askMine', '맞게 말했어요', 'small outline') : ''}${btn('askNext', a.i + 1 < total ? '다음 문제 ▶' : '결과 보기', 'small outline')}</div>`;
-  } else if (a.phase === 'self') {
-    body = `${answer}<div class="info">방금 말한 것과 같나요?</div>
-      <div class="row">${btn('askMine', '⭕ 맞았어요', 'small')}${btn('askWrong', '❌ 틀렸어요', 'small outline')}</div>`;
-  } else {
-    body = `${a.msg ? `<div class="feedback no">${a.msg}</div>` : ''}${heard}
-      ${mic(a.tries ? '🎤 다시 말하기' : '🎤 말하기')}
-      ${SpeechRec ? '' : `<div class="info">이 브라우저는 말을 알아듣지 못해요. 크롬에서 열면 자동으로 채점돼요. 지금은 소리 내어 말하고 정답을 확인해요.</div>${btn('askSelf', '말했어요! 정답 보기', 'block')}`}
-      <div class="row">${a.tries ? btn('askMine', '맞게 말했어요', 'small outline') : ''}${btn('askGiveUp', '모르겠어요', 'small outline')}</div>`;
-  }
-
-  $app.innerHTML = top + `<main>
-    <div class="progress-text">${a.i + 1} / ${total}</div>
-    <div class="progress"><div style="width:${((a.i + 1) / total) * 100}%"></div></div>
-    <div class="question">
-      <div class="ask">질문을 듣고 영어로 대답해 보세요</div>
-      <div class="ask-q">${esc(q.q)}</div>
-      ${btn('askHear', '🔊 다시 듣기', 'small outline')}
-    </div>
-    ${body}
-  </main>`;
-}
-
-function askMic() {
-  if (askRec) { askRec.stop(); return; }
-  window.speechSynthesis?.cancel(); // 앱 소리를 아이 말로 듣지 않게 한다
-  const rec = new SpeechRec();
-  rec.lang = 'en-US';
-  rec.maxAlternatives = 5;
-  askRec = rec;
-  let texts = null, error = '';
-  rec.onresult = e => { texts = [...e.results[0]].map(r => r.transcript.trim()).filter(Boolean); };
-  rec.onerror = e => { error = e.error; };
-  rec.onend = () => {
-    if (askRec !== rec) return; // 다른 문제나 화면으로 넘어갔다
-    askRec = null;
-    ask.listening = false;
-    if (texts?.length) askHeard(texts); else askMicFailed(error);
-  };
-  ask.listening = true;
-  ask.msg = '';
-  ask.heard = '';
-  renderAsk();
-  try {
-    rec.start();
-  } catch {
-    askRec = null;
-    ask.listening = false;
-    askMicFailed('');
-  }
-}
-
-// 소리를 못 들은 것은 틀린 것으로 치지 않는다
-function askMicFailed(error) {
-  ask.msg = {
-    'not-allowed': '마이크를 쓸 수 없어요. 주소창 왼쪽을 눌러 마이크를 허용해 주세요.',
-    'service-not-allowed': '이 브라우저에서는 말을 알아들을 수 없어요. 크롬으로 열어 주세요.',
-    'audio-capture': '마이크를 찾지 못했어요.',
-    network: '인터넷이 안 돼서 알아듣지 못했어요.',
-  }[error] || '잘 안 들렸어요. 조금 더 크게 말해 볼까요?';
-  renderAsk();
-}
-
-function askHeard(texts) {
-  const q = askNow();
-  const hit = texts.find(t => askMatch(t, q));
-  ask.heard = hit || texts[0];
-  if (hit) { askRight(); return; }
-  ask.tries++;
-  if (ask.phase === 'show') {
-    ask.msg = '한 번 더 따라 말해 볼까요?';
-    speak(q.word);
-  } else if (ask.tries >= 2) {
-    askShow();
-    return;
-  } else {
-    ask.msg = '아쉬워요! 한 번 더 말해 볼까요?';
-    speak('Not quite. Try again!');
-  }
-  renderAsk();
-}
-
-function askRight() {
-  const q = askNow();
-  if (ask.phase === 'show') ask.msg = '잘 따라 말했어요! 👏';
-  else { ask.score++; ask.msg = ''; }
-  ask.phase = 'ok';
-  speak(`That's right! ${q.say}`);
-  renderAsk();
-}
-
-// 정답을 보여 주고 따라 말하게 한다
-function askShow() {
-  const q = askNow();
-  ask.missed.push(q);
-  Object.assign(ask, { phase: 'show', tries: 0, msg: '' });
-  speak(`${q.word}. ${q.say}`);
-  renderAsk();
-}
-
-function askCancelMic() {
-  const rec = askRec;
-  askRec = null;
-  rec?.abort();
-  ask.listening = false;
-}
-
-function askNext() {
-  ask.i++;
-  askReset();
-  renderAsk();
-  window.scrollTo(0, 0);
-  if (ask.i < ask.items.length) askHear();
-}
-
-// ───────── 단어 목록 ─────────
-function renderList(src) {
-  const list = wordsFor(src);
-  const title = src === 'all' ? (state.unit || '전체 단어') : LABEL[src];
-  if (!list.length) {
-    $app.innerHTML = header(title) + empty('단어가 없어요.');
-    return;
-  }
-  $app.innerHTML = header(title) + `<main>
-    <div class="row">
-      <button class="btn small" data-act="nav" data-href="#/cards/${src}">📖 카드 학습</button>
-      <button class="btn small" data-act="nav" data-href="#/quiz/${src}">✏️ 퀴즈</button>
-      <button class="btn small" data-act="nav" data-href="#/spell/${src}">✍️ 철자</button>
-    </div>
-    <div class="list">${list.map(w => `
-      <div class="item">
-        <div class="text"><b>${esc(w.english)}</b><span>${esc(w.korean)}</span></div>
-        ${speakBtn(w.english)}
-      </div>`).join('')}
-    </div>
-  </main>`;
 }
 
 // ───────── 단어 불러오기 ─────────
@@ -1667,6 +1422,234 @@ function stopShadow() {
   sh = null;
 }
 
+// ───────── 자유 녹음 ─────────
+// 영상 없이 마음대로 녹음하고, 녹음마다 말한 영어 문장을 적어 둔다. 'free:<만든 시각>' 으로 저장한다.
+let fr = null;
+
+async function startFree() {
+  fr = { takes: [], recorder: null, starting: false, since: 0, tick: null, draft: null, audio: null, playing: null, all: null, exporting: false };
+  renderFree();
+  try {
+    const mine = (await recStore.keys()).filter(k => String(k).startsWith('free:'));
+    const takes = [];
+    for (const key of mine) {
+      const v = await recStore.get(key);
+      if (v?.blob) takes.push({ ...v, key });
+    }
+    if (!fr) return;
+    fr.takes = takes.sort((a, b) => a.created - b.created);
+    renderFree();
+  } catch {} // 사생활 보호 모드 등에서는 저장 없이 이 화면에서만 쓴다
+}
+
+function renderFree() {
+  if (!fr || state.screen !== 'free') return;
+  const f = fr;
+  const top = header('자유 녹음');
+  const rec = f.recorder || f.starting;
+  let main;
+  if (f.draft) {
+    main = `<div class="free-draft">
+      <div class="label">방금 말한 영어 문장을 적어 주세요</div>
+      <button class="btn small outline" data-act="frHearDraft">▶ 방금 녹음 듣기 (${fmtTime(f.draft.len)})</button>
+      <textarea id="free-text" rows="2" placeholder="예: I like pizza." autocapitalize="sentences" spellcheck="false">${esc(f.draft.text || '')}</textarea>
+      <div class="row">
+        <button class="btn" data-act="frSave">저장하기</button>
+        <button class="btn outline" data-act="frDiscard">버리기</button>
+      </div>
+    </div>`;
+  } else {
+    main = `<button class="btn block free-rec ${rec ? 'on' : ''}" data-act="frRec" ${f.starting ? 'disabled' : ''} data-free-timer>
+      ${f.starting ? '마이크 켜는 중…' : f.recorder ? `■ 녹음 끝내기 ${fmtTime((Date.now() - f.since) / 1000)}` : '🎤 녹음하기'}</button>
+    <div class="info">하고 싶은 말을 영어로 자유롭게 녹음해요. 끝나면 말한 문장을 적어요.</div>`;
+  }
+  const list = f.takes.map((t, n) => `
+    <div class="clip ${f.playing === t.key ? 'on' : ''}">
+      <button class="icon" data-act="frPlay" data-key="${esc(t.key)}" aria-label="듣기">${f.playing === t.key ? '■' : '▶'}</button>
+      <div class="txt" data-act="frEdit" data-key="${esc(t.key)}"><b>${n + 1}. ${esc(t.text)}</b><small>${fmtTime(t.len)} · 눌러서 고치기</small></div>
+      <button class="icon" data-act="frDel" data-key="${esc(t.key)}" aria-label="지우기">🗑</button>
+    </div>`).join('');
+  $app.innerHTML = top + `<main>
+    ${main}
+    <div class="label">내 녹음 ${f.takes.length}개</div>
+    ${f.takes.length ? `<div class="row">
+        <button class="btn small outline" data-act="frAll" ${rec ? 'disabled' : ''}>${f.all ? '■ 그만 듣기' : '▶ 전체 듣기'}</button>
+        <button class="btn small outline" data-act="frExport" ${rec || f.exporting ? 'disabled' : ''}>${f.exporting ? '만드는 중…' : '⬇️ 내려받기'}</button>
+      </div>
+      <div class="clip-list">${list}</div>` : empty('아직 녹음이 없어요.')}
+  </main>`;
+  if (f.draft) document.getElementById('free-text')?.addEventListener('input', e => { if (fr?.draft) fr.draft.text = e.target.value; });
+}
+
+async function toggleFreeTake() {
+  const f = fr;
+  if (f.starting) return;
+  if (f.recorder) { f.recorder.stop(); return; }
+  stopFreeAudio();
+  f.starting = true;
+  renderFree();
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  } catch {
+    f.starting = false;
+    renderFree();
+    alert('마이크를 쓸 수 없어요. 크롬에서 열고 마이크 사용을 허용해 주세요.');
+    return;
+  }
+  if (fr !== f) { stream.getTracks().forEach(t => t.stop()); return; }
+  f.starting = false;
+  const chunks = [];
+  const rec = new MediaRecorder(stream);
+  rec.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
+  rec.onstop = () => {
+    stream.getTracks().forEach(t => t.stop());
+    clearInterval(f.tick);
+    f.recorder = null;
+    const blob = new Blob(chunks, { type: rec.mimeType });
+    if (fr !== f) return; // 녹음 중에 화면을 나갔다
+    if (!blob.size) alert('녹음이 안 됐어요. 조금 더 길게 말하고 다시 눌러 주세요.');
+    else f.draft = { blob, len: (Date.now() - f.since) / 1000, created: Date.now(), text: '' };
+    renderFree();
+    document.getElementById('free-text')?.focus();
+  };
+  f.recorder = rec;
+  f.since = Date.now();
+  rec.start(250);
+  renderFree();
+  f.tick = setInterval(() => {
+    const b = document.querySelector('[data-free-timer]');
+    if (b && f.recorder) b.textContent = `■ 녹음 끝내기 ${fmtTime((Date.now() - f.since) / 1000)}`;
+  }, 500);
+  setTimeout(() => { if (rec.state === 'recording') rec.stop(); }, 180000); // 깜빡하면 3분 뒤 멈춘다
+}
+
+async function saveFreeDraft() {
+  const f = fr, d = f.draft;
+  const text = (document.getElementById('free-text')?.value ?? d.text).trim();
+  if (!text) { alert('말한 문장을 적어 주세요.'); return; }
+  stopFreeAudio();
+  const take = { blob: d.blob, text, len: d.len, created: d.created };
+  const key = `free:${d.created}`;
+  await recStore.put(key, take).catch(() => {});
+  f.takes.push({ ...take, key });
+  f.draft = null;
+  renderFree();
+}
+
+function stopFreeAudio() {
+  if (!fr?.audio) return;
+  fr.audio.pause();
+  URL.revokeObjectURL(fr.audio.src);
+  fr.audio = null;
+  fr.playing = null;
+  fr.audioDone?.();
+}
+
+// 녹음 하나를 틀고, 끝나거나 멈추면 끝나는 Promise
+function playFreeBlob(blob, key = null) {
+  stopFreeAudio();
+  const audio = new Audio(URL.createObjectURL(blob));
+  fr.audio = audio;
+  fr.playing = key;
+  renderFree();
+  return new Promise(resolve => {
+    fr.audioDone = resolve;
+    audio.onended = audio.onerror = () => { if (fr?.audio === audio) { fr.playing = null; renderFree(); } resolve(); };
+    audio.play().catch(resolve);
+  });
+}
+
+const findFree = key => fr.takes.find(t => t.key === key);
+
+function playFree(key) {
+  if (fr.recorder) return;
+  if (fr.playing === key) { stopFreeAll(); stopFreeAudio(); renderFree(); return; }
+  stopFreeAll();
+  const t = findFree(key);
+  if (t) playFreeBlob(t.blob, key);
+}
+
+async function playFreeAll() {
+  if (fr.all) { stopFreeAll(); stopFreeAudio(); renderFree(); return; }
+  const run = fr.all = {};
+  for (const t of [...fr.takes]) {
+    await playFreeBlob(t.blob, t.key);
+    if (fr?.all !== run) return;
+    await new Promise(r => setTimeout(r, 400));
+    if (fr?.all !== run) return;
+  }
+  fr.all = null;
+  stopFreeAudio();
+  renderFree();
+}
+
+function stopFreeAll() { if (fr) fr.all = null; }
+
+async function editFree(key) {
+  const t = findFree(key);
+  if (!t || fr.recorder) return;
+  const text = prompt('문장 고치기', t.text);
+  if (text == null || !text.trim()) return;
+  t.text = text.trim();
+  const { key: _, ...value } = t;
+  await recStore.put(key, value).catch(() => {});
+  renderFree();
+}
+
+async function deleteFree(key) {
+  const n = fr.takes.findIndex(t => t.key === key);
+  if (n < 0 || !confirm(`${n + 1}번 녹음 "${fr.takes[n].text}"을(를) 지울까요?`)) return;
+  if (fr.playing === key) { stopFreeAll(); stopFreeAudio(); }
+  await recStore.del(key).catch(() => {});
+  fr.takes = fr.takes.filter(t => t.key !== key);
+  renderFree();
+}
+
+// 녹음들을 순서대로 이어 붙인 WAV 파일 하나로 내려받는다
+async function exportFree() {
+  const f = fr;
+  if (!f.takes.length) return;
+  f.exporting = true;
+  renderFree();
+  try {
+    const parts = [];
+    for (const t of f.takes) {
+      try { parts.push(await toMono(t.blob)); } catch { parts.push(new Float32Array(Math.round(EXPORT_RATE * 0.3))); }
+    }
+    const gap = Math.round(EXPORT_RATE * 0.5);
+    const out = new Float32Array(parts.reduce((s, p) => s + p.length, 0) + gap * (parts.length - 1));
+    let pos = 0;
+    parts.forEach(p => { out.set(p, pos); pos += p.length + gap; });
+    const now = new Date();
+    const pad = x => String(x).padStart(2, '0');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(encodeWav(out, EXPORT_RATE));
+    a.download = `자유 녹음 ${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}-${pad(now.getMinutes())}.wav`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  } catch (e) {
+    alert(`녹음 파일을 만들지 못했어요. (${e.message})`);
+  }
+  f.exporting = false;
+  renderFree();
+}
+
+// 화면을 떠날 때 녹음과 재생을 멈춘다. 적던 문장이 있으면 녹음과 함께 그대로 저장한다
+function stopFree() {
+  if (!fr) return;
+  const f = fr;
+  stopFreeAll();
+  stopFreeAudio();
+  fr = null;
+  clearInterval(f.tick);
+  if (f.recorder?.state === 'recording') f.recorder.stop();
+  const d = f.draft;
+  if (d) recStore.put(`free:${d.created}`, { blob: d.blob, text: (d.text || '').trim() || '(문장을 안 적었어요)', len: d.len, created: d.created }).catch(() => {});
+}
+
 // ───────── 크로스 퍼즐 ─────────
 // 단어장의 모든 단어를 앞 단원부터 차례로 스테이지에 나눠 담는다.
 // 새 단원이 뒤에 붙어도 앞 스테이지는 그대로라서 깬 기록이 유지된다
@@ -2068,7 +2051,7 @@ function route() {
   state.src = s;
   if (screen !== 'settings') settingsMsg = null;
   stopShadow();
-  stopAsk();
+  stopFree();
   cross = null;
   if (screen === 'shadow' || screen === 'repeat') {
     // 따라 말하기 메뉴는 없앴다. 예전 #/repeat 주소는 Shadowing 으로 연다
@@ -2076,9 +2059,8 @@ function route() {
   }
   else if (screen === 'cards') startCards(s);
   else if (screen === 'spell') startSpell(s);
-  else if (screen === 'ask') startAsk();
   else if (screen === 'quiz') startQuiz(s);
-  else if (screen === 'list') renderList(s);
+  else if (screen === 'free') startFree();
   else if (screen === 'cross') src && src !== 'all' ? startCross(Number(src) - 1) : renderCrossList();
   else if (screen === 'settings') renderSettings();
   else { state.screen = 'home'; renderHome(); }
@@ -2127,15 +2109,15 @@ const actions = {
   crossKey: el => crossType(el.dataset.k),
   crossCell: el => crossTapCell(Number(el.dataset.x), Number(el.dataset.y)),
   crossClue: el => { selectCrossWord(Number(el.dataset.i)); renderCross(); },
-  askMic: () => askMic(),
-  askHear: () => { askCancelMic(); askHear(); renderAsk(); },
-  askGiveUp: () => { askCancelMic(); askShow(); },
-  askMine: () => { askCancelMic(); askRight(); },
-  askSelf: () => { ask.phase = 'self'; speak(askNow().word); renderAsk(); },
-  askWrong: () => askShow(),
-  askNext: () => { askCancelMic(); askNext(); },
-  askRetry: () => { stopAsk(); startAsk(); },
-  askUnit: el => { setBook(BOOKS.find(b => inBook({ unit: el.dataset.v }, b)) || state.book); setUnit(el.dataset.v); startAsk(); },
+  frRec: () => toggleFreeTake(),
+  frSave: () => saveFreeDraft(),
+  frDiscard: () => { if (confirm('방금 녹음을 버릴까요?')) { stopFreeAudio(); fr.draft = null; renderFree(); } },
+  frHearDraft: () => playFreeBlob(fr.draft.blob),
+  frPlay: el => playFree(el.dataset.key),
+  frEdit: el => editFree(el.dataset.key),
+  frDel: el => deleteFree(el.dataset.key),
+  frAll: () => playFreeAll(),
+  frExport: () => exportFree(),
   spellRetry: () => startSpell(spell.src),
   rpPlay: () => toggleFreePlay(),
   rpRec: () => toggleFreeRecord(),
