@@ -778,7 +778,7 @@ function renderShadowPanel() {
   const text = k => sh.texts[k] || '';
 
   const top = `
-    <div class="progress-text">${isTitle(i) ? tag(i) : `문장 ${no(i)} / ${total}`} <small>${fmtTime(s)} – ${fmtTime(e)}</small></div>
+    <div class="progress-text">${isTitle(i) ? tag(i) : `문장 ${no(i)} / ${total}`} <small>${e - s < 0.1 ? "영상에 없는 문장" : `${fmtTime(s)} – ${fmtTime(e)}`}</small></div>
     <div class="progress"><div style="width:${isTitle(i) ? 0 : (no(i) / total) * 100}%"></div></div>
     ${sh.mode === 'shadow' && text(i) ? `<div class="sh-now">${esc(text(i))}</div>` : ''}
     <div class="sh-controls">
@@ -1019,6 +1019,20 @@ function playSegment() {
   const p = sh.player;
   if (!p?.seekTo) { renderShadowPanel(); return; } // 영상이 아직 준비되지 않았다
   const [s, e] = sh.video.segments[sh.i];
+  // 영상에 없는 문장(책에만 있는 문장)은 영상을 틀지 않고, 글을 보고 말할 시간만 준다
+  if (e - s < 0.1) {
+    p.pauseVideo();
+    sh.playing = true;
+    renderShadowPanel();
+    const say = Math.max(3000, (sh.texts[sh.i] || '').length * 90);
+    sh.wait = setTimeout(() => {
+      sh.left--;
+      if (sh.left > 0) playSegment();
+      else if (!sh.once && sh.opts.auto && sh.i < sh.video.segments.length - 1) { playSentence(sh.i + 1); scrollToSentence(); }
+      else { sh.playing = false; renderShadowPanel(); }
+    }, say);
+    return;
+  }
   p.setPlaybackRate(sh.opts.rate);
   p.seekTo(s, true);
   p.playVideo();
